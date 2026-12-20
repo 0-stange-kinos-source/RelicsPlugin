@@ -1,0 +1,25 @@
+name: Relics
+version: '${project.version}'
+main: de.relics.RelicsPlugin
+api-version: '1.21'
+description: Permanent potion effects, soulbound ability items and passives
+
+commands:
+  relic:
+    description: Show or manage relics
+    usage: /relic [info|restore|list|give|take|random|set|reload]
+    aliases: [relics]
+
+permissions:
+  relics.use:
+    description: See your own relics and restore missing relic items
+    default: true
+  relics.admin:
+    description: Give, take and reload relics
+    default: op
+  relics.*:
+    description: All relics permissions
+    default: op
+    children:
+      relics.use: true
+      relics.admin: true
