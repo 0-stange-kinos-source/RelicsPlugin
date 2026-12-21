@@ -1,6 +1,7 @@
 package de.relics;
 
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -12,21 +13,24 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 /**
- * /relic                                  your relics
+ * /relic [info] [player]                  your relics (other players: admin only)
  * /relic restore [player]                 give back missing relic items
  * /relic list                             all relics (admin)
  * /relic give <player> <relic>            (admin)
  * /relic take <player> <relic>            (admin)
  * /relic random <player>                  random relic from the automatic pool (admin)
- * /relic set <relic> <setting> <value>    cooldown / damage / range of an item ability (admin)
+ * /relic resetcooldown <player> [relic]   reset ability cooldowns (admin)
+ * /relic set <relic> <setting> <value>    cooldown / damage / range / radius / bolts / duration (admin)
  * /relic reload                           (admin)
  */
 public final class RelicCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> USER_SUBCOMMANDS = List.of("info", "restore");
-    private static final List<String> ADMIN_SUBCOMMANDS = List.of("list", "give", "take", "random", "set", "reload");
+    private static final List<String> ADMIN_SUBCOMMANDS =
+            List.of("list", "give", "take", "random", "resetcooldown", "set", "reload");
 
     private final RelicsPlugin plugin;
     private final RelicManager manager;
@@ -41,9 +45,9 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
         String sub = args.length == 0 ? "info" : args[0].toLowerCase(Locale.ROOT);
 
         switch (sub) {
-            case "info" -> info(sender);
+            case "info" -> info(sender, args);
             case "restore" -> restore(sender, args);
-            case "list", "give", "take", "random", "set", "reload" -> {
+            case "list", "give", "take", "random", "resetcooldown", "set", "reload" -> {
                 if (!sender.hasPermission("relics.admin")) {
                     plugin.send(sender, "no-permission");
                     return true;
@@ -53,6 +57,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
                     case "give" -> give(sender, args);
                     case "take" -> take(sender, args);
                     case "random" -> random(sender, args);
+                    case "resetcooldown" -> resetCooldown(sender, args);
                     case "set" -> set(sender, args);
                     default -> {
                         plugin.reloadAll();
@@ -67,18 +72,42 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
 
     // ------------------------------------------------------------------
 
-    private void info(CommandSender sender) {
-        if (!(sender instanceof Player)) {
-            plugin.send(sender, "player-only");
-            return;
-        }
+    /** /relic info [player] - looking at other players is for admins only. */
+    private void info(CommandSender sender, String[] args) {
         if (!sender.hasPermission("relics.use")) {
             plugin.send(sender, "no-permission");
             return;
         }
-        Player player = (Player) sender;
-        Set<String> ids = manager.getOwned(player.getUniqueId());
 
+        UUID uuid;
+        String otherName = null;
+        if (args.length >= 2) {
+            if (!sender.hasPermission("relics.admin")) {
+                plugin.send(sender, "no-permission");
+                return;
+            }
+            Player online = Bukkit.getPlayerExact(args[1]);
+            if (online != null) {
+                uuid = online.getUniqueId();
+                otherName = online.getName();
+            } else {
+                OfflinePlayer offline = Bukkit.getOfflinePlayerIfCached(args[1]);
+                if (offline == null) {
+                    plugin.send(sender, "player-not-found", "player", args[1]);
+                    return;
+                }
+                uuid = offline.getUniqueId();
+                otherName = offline.getName() != null ? offline.getName() : args[1];
+            }
+        } else {
+            if (!(sender instanceof Player)) {
+                plugin.send(sender, "player-only");
+                return;
+            }
+            uuid = ((Player) sender).getUniqueId();
+        }
+
+        Set<String> ids = manager.getOwned(uuid);
         boolean any = false;
         for (String id : ids) {
             Relic relic = manager.get(id);
@@ -86,13 +115,21 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
                 continue;
             }
             if (!any) {
-                plugin.send(sender, "info-header");
+                if (otherName == null) {
+                    plugin.send(sender, "info-header");
+                } else {
+                    plugin.send(sender, "info-header-other", "player", otherName);
+                }
                 any = true;
             }
             plugin.send(sender, "info-entry", "relic", relic.displayName(), "ability", manager.describe(relic));
         }
         if (!any) {
-            plugin.send(sender, "info-none");
+            if (otherName == null) {
+                plugin.send(sender, "info-none");
+            } else {
+                plugin.send(sender, "info-none-other", "player", otherName);
+            }
         }
     }
 
@@ -206,7 +243,55 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    /** /relic set <relic> <cooldown|damage|range> <value> */
+    /** /relic resetcooldown <player> [relic] */
+    private void resetCooldown(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            plugin.send(sender, "usage");
+            return;
+        }
+        Player target = Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            plugin.send(sender, "player-not-found", "player", args[1]);
+            return;
+        }
+        if (args.length >= 3) {
+            Relic relic = manager.get(args[2]);
+            if (relic == null) {
+                plugin.send(sender, "unknown-relic", "name", args[2]);
+                return;
+            }
+            manager.resetCooldown(target.getUniqueId(), relic.id());
+            plugin.send(sender, "cooldown-reset", "player", target.getName(), "relic", relic.displayName());
+        } else {
+            manager.resetCooldown(target.getUniqueId(), null);
+            plugin.send(sender, "cooldown-reset-all", "player", target.getName());
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // /relic set <relic> <cooldown|damage|range|radius|bolts|duration> <value>
+    // ------------------------------------------------------------------
+
+    private static boolean supports(Ability ability, String setting) {
+        return switch (setting) {
+            case "cooldown" -> true;
+            case "damage", "range" -> ability == Ability.SONIC_BOOM || ability == Ability.HEAVENLY_JUDGEMENT;
+            case "radius", "bolts" -> ability == Ability.HEAVENLY_JUDGEMENT;
+            case "duration" -> ability == Ability.LEVITATION;
+            default -> false;
+        };
+    }
+
+    private static List<String> settingsOf(Ability ability) {
+        List<String> settings = new ArrayList<>();
+        for (String setting : List.of("cooldown", "damage", "range", "radius", "bolts", "duration")) {
+            if (supports(ability, setting)) {
+                settings.add(setting);
+            }
+        }
+        return settings;
+    }
+
     private void set(CommandSender sender, String[] args) {
         if (args.length < 4) {
             plugin.send(sender, "usage");
@@ -219,15 +304,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
         }
         String setting = args[2].toLowerCase(Locale.ROOT);
         Relic.ItemSpec item = relic.item();
-        boolean hasAbility = item != null && item.ability() != null;
-        boolean sonic = hasAbility && item.ability() == Ability.SONIC_BOOM;
-
-        boolean supported = switch (setting) {
-            case "cooldown" -> hasAbility;
-            case "damage", "range" -> sonic;
-            default -> false;
-        };
-        if (!supported) {
+        if (item == null || item.ability() == null || !supports(item.ability(), setting)) {
             plugin.send(sender, "set-unsupported", "relic", relic.displayName(), "setting", args[2]);
             return;
         }
@@ -239,34 +316,54 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             plugin.send(sender, "set-invalid");
             return;
         }
-        if (Double.isNaN(value) || Double.isInfinite(value)) {
+
+        double min;
+        double max;
+        boolean whole;
+        switch (setting) {
+            case "cooldown" -> {
+                min = 0;
+                max = 86400;
+                whole = true;
+            }
+            case "damage" -> {
+                min = 1;
+                max = 1000;
+                whole = false;
+            }
+            case "range" -> {
+                min = 1;
+                max = 100;
+                whole = false;
+            }
+            case "radius" -> {
+                min = 1;
+                max = 30;
+                whole = false;
+            }
+            case "bolts" -> {
+                min = 1;
+                max = 100;
+                whole = true;
+            }
+            default -> {
+                min = 1;
+                max = 60;
+                whole = true;
+            }
+        }
+
+        if (Double.isNaN(value) || Double.isInfinite(value) || value < min || value > max) {
             plugin.send(sender, "set-invalid");
             return;
         }
 
-        switch (setting) {
-            case "cooldown" -> {
-                if (value < 0 || value > 86400) {
-                    plugin.send(sender, "set-invalid");
-                    return;
-                }
-                value = Math.round(value);
-                manager.updateSetting(relic.id(), "cooldown", (int) value);
-            }
-            case "damage" -> {
-                if (value < 0 || value > 1000) {
-                    plugin.send(sender, "set-invalid");
-                    return;
-                }
-                manager.updateSetting(relic.id(), "damage", value);
-            }
-            default -> {
-                if (value < 1 || value > 100) {
-                    plugin.send(sender, "set-invalid");
-                    return;
-                }
-                manager.updateSetting(relic.id(), "range", value);
-            }
+        if (whole) {
+            int number = (int) Math.round(value);
+            manager.updateSetting(relic.id(), setting.equals("duration") ? "duration" : setting, number);
+            value = number;
+        } else {
+            manager.updateSetting(relic.id(), setting, value);
         }
         plugin.send(sender, "set-done", "relic", relic.displayName(), "setting", setting,
                 "value", RelicManager.formatNumber(value));
@@ -295,7 +392,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
         String sub = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 2) {
             switch (sub) {
-                case "give", "take", "random", "restore" -> {
+                case "info", "give", "take", "random", "restore", "resetcooldown" -> {
                     for (Player online : Bukkit.getOnlinePlayers()) {
                         options.add(online.getName());
                     }
@@ -315,7 +412,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             }
         }
         if (args.length == 3) {
-            if (sub.equals("give") || sub.equals("take")) {
+            if (sub.equals("give") || sub.equals("take") || sub.equals("resetcooldown")) {
                 for (Relic relic : manager.getVisibleRelics()) {
                     options.add(relic.id());
                 }
@@ -324,11 +421,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             if (sub.equals("set")) {
                 Relic relic = manager.get(args[1]);
                 if (relic != null && relic.item() != null && relic.item().ability() != null) {
-                    options.add("cooldown");
-                    if (relic.item().ability() == Ability.SONIC_BOOM) {
-                        options.add("damage");
-                        options.add("range");
-                    }
+                    options.addAll(settingsOf(relic.item().ability()));
                 }
                 return filter(options, args[2]);
             }

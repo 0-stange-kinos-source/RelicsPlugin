@@ -5,7 +5,9 @@ import java.util.Locale;
 /** Passive behaviour of a relic that needs no special item. */
 public enum Passive {
     /** Hits apply the Wither effect, like a wither skeleton. */
-    WITHER_TOUCH;
+    WITHER_TOUCH,
+    /** No fall damage (without slow falling). */
+    NO_FALL_DAMAGE;
 
     public static Passive fromString(String input) {
         if (input == null) {

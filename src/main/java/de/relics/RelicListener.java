@@ -11,6 +11,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
@@ -115,6 +116,17 @@ public final class RelicListener implements Listener {
                 manager.useAbility(player, relicId);
             }
             return;
+        }
+    }
+
+    /** Passive NO_FALL_DAMAGE: fall damage is cancelled completely (no slow falling effect needed). */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFallDamage(EntityDamageEvent event) {
+        if (event.getCause() != EntityDamageEvent.DamageCause.FALL || !(event.getEntity() instanceof Player)) {
+            return;
+        }
+        if (manager.hasPassive((Player) event.getEntity(), Passive.NO_FALL_DAMAGE)) {
+            event.setCancelled(true);
         }
     }
 

@@ -145,6 +145,9 @@ public final class RelicManager {
                         Math.max(0, itemSection.getInt("cooldown", 30)),
                         Math.max(0.0, itemSection.getDouble("damage", 10.0)),
                         Math.min(100.0, Math.max(1.0, itemSection.getDouble("range", 15.0))),
+                        Math.min(60, Math.max(1, itemSection.getInt("duration", 5))),
+                        Math.min(30.0, Math.max(1.0, itemSection.getDouble("radius", 5.0))),
+                        Math.min(100, Math.max(1, itemSection.getInt("bolts", 30))),
                         itemSection.getBoolean("unbreakable", false),
                         enchantments);
             }
@@ -259,8 +262,15 @@ public final class RelicManager {
         if (relic.item() != null && relic.item().ability() != null) {
             Relic.ItemSpec spec = relic.item();
             String text = spec.ability().prettyName() + ", " + spec.cooldownSeconds() + "s cooldown";
-            if (spec.ability() == Ability.SONIC_BOOM) {
-                text += ", " + formatNumber(spec.damage()) + " damage, " + formatNumber(spec.range()) + " range";
+            switch (spec.ability()) {
+                case SONIC_BOOM -> text += ", " + formatNumber(spec.damage()) + " damage, "
+                        + formatNumber(spec.range()) + " range";
+                case LEVITATION -> text += ", " + spec.durationSeconds() + "s levitation";
+                case HEAVENLY_JUDGEMENT -> text += ", " + formatNumber(spec.damage()) + " damage, "
+                        + formatNumber(spec.radius()) + " radius, " + spec.bolts() + " bolts, "
+                        + formatNumber(spec.range()) + " range";
+                default -> {
+                }
             }
             parts.add(text);
         }
@@ -480,6 +490,18 @@ public final class RelicManager {
     // Abilities
     // ------------------------------------------------------------------
 
+    /** Resets the ability cooldown of one relic (relicId != null) or of all relics of a player. */
+    public void resetCooldown(UUID uuid, String relicId) {
+        if (relicId == null) {
+            cooldowns.remove(uuid);
+            return;
+        }
+        Map<String, Long> playerCooldowns = cooldowns.get(uuid);
+        if (playerCooldowns != null) {
+            playerCooldowns.remove(relicId);
+        }
+    }
+
     public void useAbility(Player player, String relicId) {
         Relic relic = relics.get(relicId);
         if (relic == null || relic.item() == null || relic.item().ability() == null || !owns(player, relicId)) {
@@ -495,7 +517,7 @@ public final class RelicManager {
             return;
         }
 
-        if (!AbilityExecutor.execute(relic.item().ability(), player, relic.item())) {
+        if (!AbilityExecutor.execute(relic.item().ability(), plugin, player, relic.item())) {
             player.sendActionBar(plugin.msg("no-target"));
             return;
         }

@@ -7,7 +7,11 @@ public enum Ability {
     /** Throws an ender pearl without using up the item. */
     INFINITE_PEARL,
     /** Warden-style sonic boom: a piercing beam that damages and pushes back everything in front of you. */
-    SONIC_BOOM;
+    SONIC_BOOM,
+    /** Levitation for a limited time. */
+    LEVITATION,
+    /** A storm of lightning bolts where the player is looking, damaging everything in a radius. */
+    HEAVENLY_JUDGEMENT;
 
     public static Ability fromString(String input) {
         if (input == null) {

@@ -27,6 +27,7 @@ public record Relic(String id, String displayName, boolean automatic, boolean se
 
     /** The soulbound item. ability may be null (item without right-click ability). */
     public record ItemSpec(Material material, String name, List<String> lore, Ability ability, int cooldownSeconds,
-                           double damage, double range, boolean unbreakable, List<EnchantSpec> enchantments) {
+                           double damage, double range, int durationSeconds, double radius, int bolts,
+                           boolean unbreakable, List<EnchantSpec> enchantments) {
     }
 }
