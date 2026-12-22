@@ -67,40 +67,74 @@ public final class RelicsPlugin extends JavaPlugin {
         }
     }
 
-    /** Updates a config.yml from 1.2.0: new Satan, Nether and Aether plus new messages. Saves a backup first. */
+    /** Updates the config.yml of an older version. Saves a backup first. */
     private void updateOldConfig() {
         FileConfiguration config = getConfig();
-        if (config.isSet("config-version")) {
-            // 1.3.0 called the Nether item "Old Satan's Fireball"
-            String path = "relics.nether.item.name";
-            if ("<gold>Old Satan's Fireball".equals(config.getString(path))) {
-                config.set(path, "<gold>Fireball");
-                saveConfig();
-            }
+        int version = config.isSet("config-version") ? config.getInt("config-version") : 1;
+        if (version >= 3) {
             return;
         }
         File file = new File(getDataFolder(), "config.yml");
         try (InputStreamReader reader = new InputStreamReader(getResource("config.yml"), StandardCharsets.UTF_8)) {
-            Files.copy(file.toPath(), new File(getDataFolder(), "config-backup-1.2.yml").toPath(),
+            Files.copy(file.toPath(), new File(getDataFolder(), "config-backup-v" + version + ".yml").toPath(),
                     StandardCopyOption.REPLACE_EXISTING);
             YamlConfiguration fresh = YamlConfiguration.loadConfiguration(reader);
 
-            replaceRelic(config, fresh, "nether", "nether");
-            replaceRelic(config, fresh, "satan", "satan");
-            replaceRelic(config, fresh, "cloud", "aether");
+            if (version == 1) {
+                // from 1.2.0: new Nether, Demon (was Satan) and Aether (was Cloud) plus new messages
+                replaceRelic(config, fresh, "nether", "nether");
+                replaceRelic(config, fresh, "satan", "demon");
+                replaceRelic(config, fresh, "cloud", "aether");
+                for (String key : fresh.getConfigurationSection("messages").getKeys(false)) {
+                    String path = "messages." + key;
+                    if (!config.isSet(path) || key.equals("usage") || key.startsWith("set-")) {
+                        config.set(path, fresh.getString(path));
+                    }
+                }
+            } else if ("<gold>Old Satan's Fireball".equals(config.getString("relics.nether.item.name"))) {
+                config.set("relics.nether.item.name", "<gold>Fireball");
+            }
 
-            for (String key : fresh.getConfigurationSection("messages").getKeys(false)) {
-                String path = "messages." + key;
-                if (!config.isSet(path) || key.equals("usage") || key.startsWith("set-")) {
-                    config.set(path, fresh.getString(path));
+            renameRelic(config, "satan", "demon", "Satan", "Demon");
+            renameRelic(config, "heavenly", "angel", "Heavenly", "Angel");
+
+            if (config.isSet("relics.void") && !config.isSet("relics.void.item")
+                    && !config.isSet("relics.void.items")) {
+                for (Map.Entry<String, Object> entry
+                        : fresh.getConfigurationSection("relics.void.item").getValues(false).entrySet()) {
+                    config.set("relics.void.item." + entry.getKey(), entry.getValue());
                 }
             }
-            config.set("config-version", 2);
+
+            config.set("config-version", 3);
             saveConfig();
-            getLogger().info("Updated config.yml, the old one is saved as config-backup-1.2.yml.");
+            getLogger().info("Updated config.yml, the old one is saved as config-backup-v" + version + ".yml.");
         } catch (IOException ex) {
             getLogger().severe("Could not update config.yml: " + ex.getMessage());
         }
+    }
+
+    /** Moves a relic to a new id and keeps all of its settings. */
+    private static void renameRelic(FileConfiguration config, String oldId, String newId,
+                                    String oldName, String newName) {
+        if (!config.isSet("relics." + oldId)) {
+            return;
+        }
+        ConfigurationSection section = config.getConfigurationSection("relics." + oldId);
+        if (section == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> entry : section.getValues(true).entrySet()) {
+            Object value = entry.getValue();
+            if (value instanceof ConfigurationSection) {
+                continue;
+            }
+            if (value instanceof String && entry.getKey().endsWith("name")) {
+                value = ((String) value).replace(oldName, newName);
+            }
+            config.set("relics." + newId + "." + entry.getKey(), value);
+        }
+        config.set("relics." + oldId, null);
     }
 
     private static void replaceRelic(FileConfiguration config, YamlConfiguration fresh, String oldId, String newId) {

@@ -161,7 +161,7 @@ public final class RelicManager {
             material = Material.STICK;
         }
         Ability ability = Ability.fromString(section.getString("ability"));
-        if (ability == null) {
+        if (ability == null && section.isSet("ability")) {
             plugin.getLogger().warning("Relic '" + relicId + "' item '" + itemId
                     + "': no valid ability, the item will have no right-click effect");
         }
@@ -241,10 +241,15 @@ public final class RelicManager {
         }
     }
 
-    /** Cloud was renamed to Aether. */
+    /** Maps the id of a renamed relic to its new id. */
     private String currentId(String relicId) {
-        return relicId.equals("cloud") && !relics.containsKey("cloud") && relics.containsKey("aether")
-                ? "aether" : relicId;
+        String renamed = switch (relicId) {
+            case "cloud" -> "aether";
+            case "satan" -> "demon";
+            case "heavenly" -> "angel";
+            default -> relicId;
+        };
+        return !relics.containsKey(relicId) && relics.containsKey(renamed) ? renamed : relicId;
     }
 
     public void save() {

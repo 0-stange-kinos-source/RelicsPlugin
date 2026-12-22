@@ -25,11 +25,11 @@ All effects are permanent (they never run out and come back after death, milk an
 | Relic | Effects | Extra |
 |---|---|---|
 | Sculk | Strength II, Resistance I | Nautilus shell "Warden's Echo": sonic boom beam (right-click, 60 s cooldown) |
-| Void | Strength I, Speed I, Weaving I, Resistance I | Hits apply Wither like a wither skeleton |
-| Satan | Fire Resistance I, Resistance I, Strength I | "Satan's Fireball": fireballs rain where you look, break blocks, leave fire |
-| Heavenly (secret) | Speed II, Strength II, Resistance II, Fire Resistance I | Three items, see below |
+| Void | Strength I, Speed I, Weaving I, Resistance I | Hits apply Wither like a wither skeleton. Unbreakable soulbound elytra |
+| Demon | Fire Resistance I, Resistance I, Strength I | "Demon's Fireball": fireballs rain where you look, break blocks, leave fire |
+| Angel (secret) | Speed II, Strength II, Resistance II, Fire Resistance I | Three items, see below |
 
-**Heavenly items** (all soulbound, all settings can be changed in game):
+**Angel items** (all soulbound, all settings can be changed in game):
 
 | Item (id) | Material | Ability |
 |---|---|---|
@@ -64,22 +64,22 @@ bundles or crafting grids, and are given back automatically if they are missing 
 | `/relic set <relic> [item] <setting> <value>` | `relics.admin` |
 
 `/relic set` changes a setting of a relic item, saves it to `config.yml` and applies it immediately. The item name is only needed
-for relics with several items (Heavenly: `lightning`, `concealment`, `tnt`).
+for relics with several items (Angel: `lightning`, `concealment`, `tnt`).
 
 | Setting | Works for | Allowed values |
 |---|---|---|
 | `cooldown` | every item with an ability | 0-86400 seconds |
-| `damage` | Nether, Aether, Sculk, Satan, Heavenly `lightning` | 1-1000 |
-| `range` (aim distance) | Nether, Aether, Sculk, Satan, Heavenly `lightning` and `tnt` | 1-100 blocks |
-| `radius` (area) | Aether, Satan, Heavenly `lightning` and `tnt` | 1-30 blocks |
-| `damageradius` | Nether, Satan | 1-30 blocks |
-| `explosionradius` (block damage) | Nether, Satan | 0-10 (0 = no block damage, no fire) |
-| `fire` | Nether, Satan | on / off |
-| `bolts` (looks only) | Aether, Heavenly `lightning` | 1-100 |
-| `amount` | Satan (fireballs), Heavenly `tnt` | 1-200 |
-| `duration` | Heavenly `concealment` | 1-3600 s |
+| `damage` | Nether, Aether, Sculk, Demon, Angel `lightning` | 1-1000 |
+| `range` (aim distance) | Nether, Aether, Sculk, Demon, Angel `lightning` and `tnt` | 1-100 blocks |
+| `radius` (area) | Aether, Demon, Angel `lightning` and `tnt` | 1-30 blocks |
+| `damageradius` | Nether, Demon | 1-30 blocks |
+| `explosionradius` (block damage) | Nether, Demon | 0-10 (0 = no block damage, no fire) |
+| `fire` | Nether, Demon | on / off |
+| `bolts` (looks only) | Aether, Angel `lightning` | 1-100 |
+| `amount` | Demon (fireballs), Angel `tnt` | 1-200 |
+| `duration` | Angel `concealment` | 1-3600 s |
 
-Examples: `/relic set satan fire off`, `/relic set satan amount 40`, `/relic set nether explosionradius 3`,
+Examples: `/relic set demon fire off`, `/relic set demon amount 40`, `/relic set nether explosionradius 3`,
 `/relic set aether bolts 20`.
 The target of `give`, `take`, `random` and `resetcooldown` must be online.
 
@@ -87,8 +87,8 @@ Data is stored by UUID in `plugins/Relics/data.yml`, so relics survive nicks (Ni
 
 ## Updating
 
-From 1.2.0: just replace the JAR and restart. `config.yml` is updated automatically (Satan, Nether and Cloud/Aether are
-reset to the new defaults, a copy of the old file is saved as `config-backup-1.2.yml`). Owners of Cloud become owners of Aether.
+Just replace the JAR and restart. `config.yml` is updated automatically and a backup is saved first. Owners of
+Cloud, Satan and Heavenly become owners of Aether, Demon and Angel. Coming from 1.2.0, Nether, Demon and Aether get the new defaults.
 
 ## Build
 

@@ -15,7 +15,7 @@
 # ============================================================
 
 # Do not change: used to update old config files.
-config-version: 2
+config-version: 3
 
 first-join:
   enabled: true
@@ -158,9 +158,16 @@ relics:
       - resistance:1
     passives:
       - WITHER_TOUCH
+    item:
+      material: ELYTRA
+      name: "<dark_purple>Void Elytra"
+      lore:
+        - "<gray>Cannot break."
+        - "<dark_gray>Soulbound"
+      unbreakable: true
 
-  satan:
-    display-name: "<gradient:#7b0000:#ff3b1f>Satan</gradient>"
+  demon:
+    display-name: "<gradient:#7b0000:#ff3b1f>Demon</gradient>"
     automatic: false
     effects:
       - fire_resistance:1
@@ -168,7 +175,7 @@ relics:
       - strength:1
     item:
       material: FIRE_CHARGE
-      name: "<red>Satan's Fireball"
+      name: "<red>Demon's Fireball"
       lore:
         - "<gray>Right-click: <yellow>Fire rain"
         - "<gray>Fireballs rain down where you look."
@@ -183,8 +190,8 @@ relics:
       explosionradius: 3
       fire: true
 
-  heavenly:
-    display-name: "<gradient:#f9e79f:#f4d03f>Heavenly</gradient>"
+  angel:
+    display-name: "<gradient:#f9e79f:#f4d03f>Angel</gradient>"
     automatic: false
     secret: true
     effects:
@@ -193,7 +200,7 @@ relics:
       - resistance:2
       - fire_resistance:1
     items:
-      # /relic set heavenly lightning damage 50
+      # /relic set angel lightning damage 50
       lightning:
         material: NETHER_STAR
         name: "<gradient:#f9e79f:#f4d03f>Divine Punishment</gradient>"
@@ -207,7 +214,7 @@ relics:
         range: 40
         radius: 5
         bolts: 30
-      # /relic set heavenly concealment duration 60
+      # /relic set angel concealment duration 60
       concealment:
         material: SPLASH_POTION
         potion: INVISIBILITY
@@ -219,7 +226,7 @@ relics:
         ability: CONCEALMENT
         cooldown: 60
         duration: 30
-      # /relic set heavenly tnt amount 60
+      # /relic set angel tnt amount 60
       tnt:
         material: WITHER_ROSE
         name: "<gradient:#f9e79f:#f4d03f>Divine Punishment</gradient>"
