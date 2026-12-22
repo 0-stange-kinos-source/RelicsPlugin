@@ -48,6 +48,7 @@ public record Relic(String id, String displayName, boolean automatic, boolean se
     public record ItemSpec(String id, Material material, String name, List<String> lore, Ability ability,
                            int cooldownSeconds, double damage, double range, int durationSeconds, double radius,
                            int bolts, int amount, String potion, boolean unbreakable,
-                           List<EnchantSpec> enchantments) {
+                           List<EnchantSpec> enchantments,
+                           double damageRadius, double explosionRadius, boolean fire) {
     }
 }

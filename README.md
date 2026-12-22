@@ -16,9 +16,9 @@ All effects are permanent (they never run out and come back after death, milk an
 | Relic | Effects | Extra |
 |---|---|---|
 | Overworld | Regeneration I, Water Breathing | Unbreakable Riptide III trident |
-| Nether | Fire Resistance I, Resistance I, Strength I | - |
+| Nether | Fire Resistance I, Strength I | "Fireball": single fireball, weak block damage |
 | End | Speed I | Endless ender pearl (right-click, never runs out) |
-| Cloud | Weaving I | No fall damage (no slow falling needed). "Cloud Feather": right-click for Levitation (5 s, 20 s cooldown) |
+| Aether | Weaving I | No fall damage. "Aether Feather": right-click calls lightning where you look |
 
 **Command only** (`/relic give <player> <relic>`):
 
@@ -26,7 +26,7 @@ All effects are permanent (they never run out and come back after death, milk an
 |---|---|---|
 | Sculk | Strength II, Resistance I | Nautilus shell "Warden's Echo": sonic boom beam (right-click, 60 s cooldown) |
 | Void | Strength I, Speed I, Weaving I, Resistance I | Hits apply Wither like a wither skeleton |
-| Satan | Fire Resistance I, Resistance I, Strength I | Fire charge "Satan's Fireball": exploding fireball (damage, radius, range adjustable, no block damage) |
+| Satan | Fire Resistance I, Resistance I, Strength I | "Satan's Fireball": fireballs rain where you look, break blocks, leave fire |
 | Heavenly (secret) | Speed II, Strength II, Resistance II, Fire Resistance I | Three items, see below |
 
 **Heavenly items** (all soulbound, all settings can be changed in game):
@@ -69,24 +69,26 @@ for relics with several items (Heavenly: `lightning`, `concealment`, `tnt`).
 | Setting | Works for | Allowed values |
 |---|---|---|
 | `cooldown` | every item with an ability | 0-86400 seconds |
-| `damage` | Sculk, Satan, Heavenly `lightning` | 1-1000 |
-| `range` | Sculk, Satan, Heavenly `lightning` and `tnt` | 1-100 blocks |
-| `radius` | Satan, Heavenly `lightning` and `tnt` | 1-30 blocks |
-| `bolts` | Heavenly `lightning` | 1-100 lightning bolts |
-| `amount` | Heavenly `tnt` | 1-200 TNT |
-| `duration` | Cloud (levitation), Heavenly `concealment` | 1-60 s (levitation), 1-3600 s (concealment) |
+| `damage` | Nether, Aether, Sculk, Satan, Heavenly `lightning` | 1-1000 |
+| `range` (aim distance) | Nether, Aether, Sculk, Satan, Heavenly `lightning` and `tnt` | 1-100 blocks |
+| `radius` (area) | Aether, Satan, Heavenly `lightning` and `tnt` | 1-30 blocks |
+| `damageradius` | Nether, Satan | 1-30 blocks |
+| `explosionradius` (block damage) | Nether, Satan | 0-10 (0 = no block damage, no fire) |
+| `fire` | Nether, Satan | on / off |
+| `bolts` (looks only) | Aether, Heavenly `lightning` | 1-100 |
+| `amount` | Satan (fireballs), Heavenly `tnt` | 1-200 |
+| `duration` | Heavenly `concealment` | 1-3600 s |
 
-Examples: `/relic set heavenly lightning damage 50`, `/relic set heavenly tnt amount 60`,
-`/relic set heavenly concealment duration 120`, `/relic set satan radius 6`, `/relic set cloud duration 8`.
+Examples: `/relic set satan fire off`, `/relic set satan amount 40`, `/relic set nether explosionradius 3`,
+`/relic set aether bolts 20`.
 The target of `give`, `take`, `random` and `resetcooldown` must be online.
 
 Data is stored by UUID in `plugins/Relics/data.yml`, so relics survive nicks (NickPlugin) and deathbans.
 
 ## Updating
 
-When you update from an older version, delete the old `plugins/Relics/config.yml` once so the new relics and messages are created.
-Keep `data.yml` if you want to keep who owns which relic. Infinite effects that were applied by an older config stay on a player until they
-are removed (for example with `/effect clear <player>`, then `/relic restore <player>`).
+From 1.2.0: just replace the JAR and restart. `config.yml` is updated automatically (Satan, Nether and Cloud/Aether are
+reset to the new defaults, a copy of the old file is saved as `config-backup-1.2.yml`). Owners of Cloud become owners of Aether.
 
 ## Build
 

@@ -120,14 +120,20 @@ public final class RelicListener implements Listener {
         }
     }
 
-    /** Fireballs of Satan's relic explode with their own rules (damage radius, no block damage). */
-    @EventHandler(priority = EventPriority.MONITOR)
+    /** Relic fireballs explode with their own rules. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onProjectileHit(ProjectileHitEvent event) {
         if (!(event.getEntity() instanceof Fireball)) {
             return;
         }
         Fireball fireball = (Fireball) event.getEntity();
         if (fireball.getPersistentDataContainer().has(plugin.fireballKey(), PersistentDataType.STRING)) {
+            // Rain fireballs fly through each other
+            if (event.getHitEntity() != null && event.getHitEntity().getPersistentDataContainer()
+                    .has(plugin.fireballKey(), PersistentDataType.STRING)) {
+                event.setCancelled(true);
+                return;
+            }
             AbilityExecutor.detonateFireball(plugin, fireball);
         }
     }
@@ -137,6 +143,14 @@ public final class RelicListener implements Listener {
     public void onFireballDamage(EntityDamageByEntityEvent event) {
         if (event.getDamager() instanceof Fireball && event.getDamager().getPersistentDataContainer()
                 .has(plugin.fireballKey(), PersistentDataType.STRING)) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** The block explosion of a relic fireball must not add damage on top of the configured damage. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onExplosionDamage(EntityDamageEvent event) {
+        if (AbilityExecutor.isBlockExplosion() && event.getEntity() instanceof LivingEntity) {
             event.setCancelled(true);
         }
     }

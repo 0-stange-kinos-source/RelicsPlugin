@@ -24,8 +24,12 @@ import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /** The code behind every {@link Ability}. Main thread only. */
@@ -35,6 +39,18 @@ public final class AbilityExecutor {
     private static final int STORM_TICKS = 40;
     /** Ticks between two rings of the TNT strike. */
     private static final long RING_DELAY_TICKS = 8L;
+
+    /** Height above the target where the fire rain starts (lower under a ceiling). */
+    private static final int RAIN_HEIGHT = 25;
+
+    /** Rain fireball -> targets already damaged by its volley (each target is damaged once per use). */
+    private static final Map<UUID, Set<UUID>> VOLLEYS = new HashMap<>();
+    /** True while a relic explosion breaks blocks, so that it does no vanilla damage to living entities. */
+    private static boolean blockExplosion;
+
+    public static boolean isBlockExplosion() {
+        return blockExplosion;
+    }
 
     private AbilityExecutor() {
     }
@@ -50,6 +66,7 @@ public final class AbilityExecutor {
             case CONCEALMENT -> concealment(player, spec.durationSeconds());
             case TNT_STRIKE -> tntStrike(plugin, player, spec);
             case FIREBALL -> fireball(plugin, player, relic, spec);
+            case FIRE_RAIN -> fireRain(plugin, player, relic, spec);
         };
     }
 
@@ -159,7 +176,7 @@ public final class AbilityExecutor {
         }
 
         // The damage, applied once to everything inside the radius
-        Bukkit.getScheduler().runTaskLater(plugin, () -> damageArea(world, center, radius, damage, player, 0), 10L);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> damageArea(world, center, radius, damage, player, 0, null), 10L);
         return true;
     }
 
@@ -214,20 +231,13 @@ public final class AbilityExecutor {
         world.playSound(center, Sound.ENTITY_TNT_PRIMED, 2.0f, 0.8f);
     }
 
-    /**
-     * Satan's fireball: flies in the looking direction and explodes on impact or at the end of its range.
-     * The explosion damages everything in the radius but does not break blocks (see {@link #detonateFireball}).
-     */
+    /** A single fireball that explodes on impact or at the end of its range. */
     private static boolean fireball(RelicsPlugin plugin, Player player, Relic relic, Relic.ItemSpec spec) {
         LargeFireball fireball = player.launchProjectile(LargeFireball.class);
         fireball.setDirection(player.getEyeLocation().getDirection());
-        fireball.setYield(0.0f);
-        fireball.setIsIncendiary(false);
-        fireball.getPersistentDataContainer().set(plugin.fireballKey(), PersistentDataType.STRING,
-                relic.id() + ":" + spec.id());
+        prepare(plugin, fireball, relic, spec);
         player.getWorld().playSound(player.getLocation(), Sound.ENTITY_GHAST_SHOOT, 1.0f, 1.0f);
 
-        // Range limit: detonate when the fireball has flown far enough
         Location origin = fireball.getLocation().clone();
         double rangeSquared = spec.range() * spec.range();
         Bukkit.getScheduler().runTaskTimer(plugin, task -> {
@@ -243,7 +253,61 @@ public final class AbilityExecutor {
         return true;
     }
 
-    /** Explodes a fireball of Satan's relic: effects, damage in the radius, no block damage. */
+    /** Fireballs rain from the sky onto the targeted spot. */
+    private static boolean fireRain(RelicsPlugin plugin, Player player, Relic relic, Relic.ItemSpec spec) {
+        Location center = targetLocation(player, spec.range());
+        if (center == null) {
+            return false;
+        }
+        World world = center.getWorld();
+        int height = 0;
+        while (height < RAIN_HEIGHT && center.clone().add(0, height + 1, 0).getBlock().isPassable()) {
+            height++;
+        }
+        final int spawnHeight = Math.max(height, 3);
+        final Set<UUID> hit = new HashSet<>();
+
+        for (int i = 0; i < spec.amount(); i++) {
+            long delay = (long) (i * (double) STORM_TICKS / spec.amount());
+            final boolean first = i == 0;
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                Location at = center.clone();
+                if (!first) {
+                    ThreadLocalRandom random = ThreadLocalRandom.current();
+                    double angle = random.nextDouble() * Math.PI * 2.0;
+                    double distance = spec.radius() * Math.sqrt(random.nextDouble());
+                    at.add(Math.cos(angle) * distance, 0, Math.sin(angle) * distance);
+                }
+                at.add(0, spawnHeight, 0);
+                LargeFireball ball = world.spawn(at, LargeFireball.class, spawned -> {
+                    spawned.setShooter(player);
+                    spawned.setDirection(new Vector(0, -1, 0));
+                    spawned.setVelocity(new Vector(0, -1.0, 0));
+                    prepare(plugin, spawned, relic, spec);
+                });
+                UUID ballId = ball.getUniqueId();
+                VOLLEYS.put(ballId, hit);
+                world.playSound(at, Sound.ENTITY_GHAST_SHOOT, 1.0f, 0.8f);
+                // Safety net: a fireball that never hits anything disappears after 10 seconds
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    VOLLEYS.remove(ballId);
+                    if (ball.isValid()) {
+                        ball.remove();
+                    }
+                }, 200L);
+            }, delay);
+        }
+        return true;
+    }
+
+    private static void prepare(RelicsPlugin plugin, Fireball fireball, Relic relic, Relic.ItemSpec spec) {
+        fireball.setYield(0.0f);
+        fireball.setIsIncendiary(false);
+        fireball.getPersistentDataContainer().set(plugin.fireballKey(), PersistentDataType.STRING,
+                relic.id() + ":" + spec.id());
+    }
+
+    /** Explodes a relic fireball: effects, block damage, optional fire and damage in the radius. */
     public static void detonateFireball(RelicsPlugin plugin, Fireball fireball) {
         String reference = fireball.getPersistentDataContainer().get(plugin.fireballKey(), PersistentDataType.STRING);
         if (reference == null || !fireball.isValid()) {
@@ -251,6 +315,7 @@ public final class AbilityExecutor {
         }
         Location at = fireball.getLocation();
         ProjectileSource shooter = fireball.getShooter();
+        Set<UUID> hit = VOLLEYS.remove(fireball.getUniqueId());
         fireball.remove();
 
         int colon = reference.indexOf(':');
@@ -261,13 +326,22 @@ public final class AbilityExecutor {
         }
 
         World world = at.getWorld();
-        double radius = spec.radius();
+        double radius = spec.damageRadius();
         world.spawnParticle(Particle.FLAME, at, 120, radius / 3.0, radius / 3.0, radius / 3.0, 0.08);
         world.spawnParticle(Particle.LARGE_SMOKE, at, 40, radius / 3.0, radius / 3.0, radius / 3.0, 0.02);
         world.playSound(at, Sound.ENTITY_GENERIC_EXPLODE, 1.5f, 1.0f);
 
         Entity damager = shooter instanceof Entity ? (Entity) shooter : null;
-        damageArea(world, at, radius, spec.damage(), damager, 80);
+        damageArea(world, at, radius, spec.damage(), damager, 80, hit);
+
+        if (spec.explosionRadius() > 0) {
+            blockExplosion = true;
+            try {
+                world.createExplosion(at, (float) spec.explosionRadius(), spec.fire(), true);
+            } finally {
+                blockExplosion = false;
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -293,13 +367,16 @@ public final class AbilityExecutor {
      * @param igniteTicks fire ticks to set on the targets (0 = none)
      */
     private static void damageArea(World world, Location center, double radius, double damage, Entity damager,
-                                   int igniteTicks) {
+                                   int igniteTicks, Set<UUID> alreadyHit) {
         for (Entity entity : world.getNearbyEntities(center, radius, radius, radius)) {
             if (!(entity instanceof LivingEntity) || entity.equals(damager) || entity instanceof ArmorStand) {
                 continue;
             }
             LivingEntity target = (LivingEntity) entity;
             if (isProtected(target) || target.getLocation().distance(center) > radius) {
+                continue;
+            }
+            if (alreadyHit != null && !alreadyHit.add(target.getUniqueId())) {
                 continue;
             }
             if (damager != null) {

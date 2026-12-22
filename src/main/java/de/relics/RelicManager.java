@@ -202,7 +202,10 @@ public final class RelicManager {
                 (int) clamp(section.getInt("amount", 30), 1, 200),
                 section.getString("potion"),
                 section.getBoolean("unbreakable", false),
-                enchantments);
+                enchantments,
+                clamp(section.getDouble("damageradius", 4.0), 1.0, 30.0),
+                clamp(section.getDouble("explosionradius", 2.0), 0.0, 10.0),
+                section.getBoolean("fire", false));
     }
 
     private static double clamp(double value, double min, double max) {
@@ -229,13 +232,19 @@ public final class RelicManager {
                 UUID id = UUID.fromString(key);
                 Set<String> ids = new LinkedHashSet<>();
                 for (String relicId : players.getStringList(key)) {
-                    ids.add(relicId.toLowerCase(Locale.ROOT));
+                    ids.add(currentId(relicId.toLowerCase(Locale.ROOT)));
                 }
                 owned.put(id, ids);
             } catch (IllegalArgumentException ignored) {
                 plugin.getLogger().warning("Skipped invalid UUID in data.yml: " + key);
             }
         }
+    }
+
+    /** Cloud was renamed to Aether. */
+    private String currentId(String relicId) {
+        return relicId.equals("cloud") && !relics.containsKey("cloud") && relics.containsKey("aether")
+                ? "aether" : relicId;
     }
 
     public void save() {
@@ -320,8 +329,15 @@ public final class RelicManager {
                         + formatNumber(spec.range()) + " range";
                 case TNT_STRIKE -> text += ", " + spec.amount() + " TNT, "
                         + formatNumber(spec.radius()) + " radius, " + formatNumber(spec.range()) + " range";
-                case FIREBALL -> text += ", " + formatNumber(spec.damage()) + " damage, "
-                        + formatNumber(spec.radius()) + " radius, " + formatNumber(spec.range()) + " range";
+                case FIREBALL, FIRE_RAIN -> {
+                    text += ", " + formatNumber(spec.damage()) + " damage, "
+                            + formatNumber(spec.damageRadius()) + " damage radius, "
+                            + formatNumber(spec.explosionRadius()) + " explosion radius, "
+                            + formatNumber(spec.range()) + " range, fire " + (spec.fire() ? "on" : "off");
+                    if (spec.ability() == Ability.FIRE_RAIN) {
+                        text += ", " + spec.amount() + " fireballs, " + formatNumber(spec.radius()) + " radius";
+                    }
+                }
                 default -> {
                 }
             }
@@ -365,6 +381,7 @@ public final class RelicManager {
         save();
         applyEffects(player);
         ensureItems(player, true);
+        announceRelics(player, List.of(relic));
         return new GiveResult(true, replaced);
     }
 
@@ -421,6 +438,12 @@ public final class RelicManager {
      * (every relic of the pool has the same chance). Respects max-relics-per-player.
      */
     public AssignResult assignRandom(Player player, int amount) {
+        AssignResult result = assignSilently(player, amount);
+        announceRelics(player, result.given());
+        return result;
+    }
+
+    private AssignResult assignSilently(Player player, int amount) {
         Set<String> ids = owned.computeIfAbsent(player.getUniqueId(), k -> new LinkedHashSet<>());
 
         List<Relic> pool = new ArrayList<>();
@@ -461,16 +484,12 @@ public final class RelicManager {
         if (!owned.containsKey(id) && !player.hasPlayedBefore()
                 && plugin.getConfig().getBoolean("first-join.enabled", true)) {
             int amount = Math.max(0, plugin.getConfig().getInt("first-join.amount", 1));
-            AssignResult result = assignRandom(player, amount);
+            AssignResult result = assignSilently(player, amount);
             owned.computeIfAbsent(id, k -> new LinkedHashSet<>()); // marks the player as handled
             save();
 
             if (!result.given().isEmpty()) {
-                List<String> names = new ArrayList<>();
-                for (Relic relic : result.given()) {
-                    names.add(relic.displayName());
-                }
-                String list = String.join("<gray>, ", names);
+                String list = names(result.given());
                 Bukkit.getScheduler().runTaskLater(plugin, () -> {
                     if (player.isOnline()) {
                         plugin.send(player, "first-join", "list", list);
@@ -480,12 +499,49 @@ public final class RelicManager {
             }
         }
 
+        removeOldNetherResistance(player);
         applyEffects(player);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (player.isOnline()) {
+                refreshItems(player);
                 ensureItems(player, true);
             }
         }, 5L);
+    }
+
+    /** Nether lost Resistance: removes the old permanent effect if no owned relic grants it. */
+    private void removeOldNetherResistance(Player player) {
+        PotionEffectType resistance = lookupEffect("resistance");
+        Set<String> ids = getOwned(player.getUniqueId());
+        if (resistance == null || !ids.contains("nether")) {
+            return;
+        }
+        for (String id : ids) {
+            Relic relic = relics.get(id);
+            if (relic != null && relic.effects().stream().anyMatch(e -> e.type().equals(resistance))) {
+                return;
+            }
+        }
+        PotionEffect current = player.getPotionEffect(resistance);
+        if (current != null && current.getDuration() == PotionEffect.INFINITE_DURATION) {
+            player.removePotionEffect(resistance);
+        }
+    }
+
+    private static String names(List<Relic> list) {
+        List<String> names = new ArrayList<>();
+        for (Relic relic : list) {
+            names.add(relic.displayName());
+        }
+        return String.join("<gray>, ", names);
+    }
+
+    /** Title for newly received relics, never for secret ones. */
+    private void announceRelics(Player player, List<Relic> received) {
+        List<Relic> visible = received.stream().filter(relic -> !relic.secret()).toList();
+        if (!visible.isEmpty()) {
+            announce(player, names(visible));
+        }
     }
 
     /** Big title on the screen of the player who received the relic (only this player sees it). */
@@ -596,6 +652,29 @@ public final class RelicManager {
             }
         }
         return false;
+    }
+
+    /** Replaces outdated relic items (old name or description, renamed relic) with the current ones. */
+    private void refreshItems(Player player) {
+        PlayerInventory inventory = player.getInventory();
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            ItemRef ref = refOf(stack);
+            if (ref == null) {
+                continue;
+            }
+            Relic relic = relics.get(currentId(ref.relicId()));
+            Relic.ItemSpec spec = relic == null ? null : relic.item(ref.itemId());
+            if (spec == null) {
+                continue;
+            }
+            ItemStack fresh = createItem(relic, spec);
+            if (!relic.id().equals(ref.relicId())
+                    || !java.util.Objects.equals(stack.getItemMeta().displayName(), fresh.getItemMeta().displayName())
+                    || !java.util.Objects.equals(stack.getItemMeta().lore(), fresh.getItemMeta().lore())) {
+                inventory.setItem(slot, fresh);
+            }
+        }
     }
 
     /** Gives every owned relic item that is missing from the inventory. */

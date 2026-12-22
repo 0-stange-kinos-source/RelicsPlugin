@@ -289,13 +289,16 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
         return switch (setting) {
             case "cooldown" -> true;
             case "damage" -> ability == Ability.SONIC_BOOM || ability == Ability.LIGHTNING_STORM
-                    || ability == Ability.FIREBALL;
+                    || ability == Ability.FIREBALL || ability == Ability.FIRE_RAIN;
             case "range" -> ability == Ability.SONIC_BOOM || ability == Ability.LIGHTNING_STORM
-                    || ability == Ability.TNT_STRIKE || ability == Ability.FIREBALL;
+                    || ability == Ability.TNT_STRIKE || ability == Ability.FIREBALL
+                    || ability == Ability.FIRE_RAIN;
             case "radius" -> ability == Ability.LIGHTNING_STORM || ability == Ability.TNT_STRIKE
-                    || ability == Ability.FIREBALL;
+                    || ability == Ability.FIRE_RAIN;
+            case "damageradius", "explosionradius", "fire" ->
+                    ability == Ability.FIREBALL || ability == Ability.FIRE_RAIN;
             case "bolts" -> ability == Ability.LIGHTNING_STORM;
-            case "amount" -> ability == Ability.TNT_STRIKE;
+            case "amount" -> ability == Ability.TNT_STRIKE || ability == Ability.FIRE_RAIN;
             case "duration" -> ability == Ability.LEVITATION || ability == Ability.CONCEALMENT;
             default -> false;
         };
@@ -303,7 +306,8 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
 
     private static List<String> settingsOf(Ability ability) {
         List<String> settings = new ArrayList<>();
-        for (String setting : List.of("cooldown", "damage", "range", "radius", "bolts", "amount", "duration")) {
+        for (String setting : List.of("cooldown", "damage", "range", "radius", "bolts", "amount", "duration",
+                "damageradius", "explosionradius", "fire")) {
             if (supports(ability, setting)) {
                 settings.add(setting);
             }
@@ -350,6 +354,19 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             return;
         }
 
+        if (setting.equals("fire")) {
+            String typed = valueArg.toLowerCase(Locale.ROOT);
+            boolean on = typed.equals("on") || typed.equals("true");
+            if (!on && !typed.equals("off") && !typed.equals("false")) {
+                plugin.send(sender, "set-invalid");
+                return;
+            }
+            manager.updateSetting(relic.id(), item.id(), setting, on);
+            plugin.send(sender, "set-done", "relic", relic.displayName(), "setting", setting,
+                    "value", on ? "on" : "off");
+            return;
+        }
+
         double value;
         try {
             value = Double.parseDouble(valueArg.replace(',', '.'));
@@ -380,6 +397,16 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             case "radius" -> {
                 min = 1;
                 max = 30;
+                whole = false;
+            }
+            case "damageradius" -> {
+                min = 1;
+                max = 30;
+                whole = false;
+            }
+            case "explosionradius" -> {
+                min = 0;
+                max = 10;
                 whole = false;
             }
             case "bolts" -> {
@@ -487,13 +514,19 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
                 return filter(options, args[2]);
             }
         }
-        if (args.length == 4 && sub.equals("set")) {
+        if (args.length == 4 && sub.equals("set") && !args[2].equalsIgnoreCase("fire")) {
             Relic relic = manager.get(args[1]);
             Relic.ItemSpec spec = relic == null ? null : relic.item(args[2]);
             if (spec != null && spec.ability() != null) {
                 options.addAll(settingsOf(spec.ability()));
             }
             return filter(options, args[3]);
+        }
+        if (sub.equals("set") && (args.length == 4 || args.length == 5)
+                && args[args.length - 2].equalsIgnoreCase("fire")) {
+            options.add("on");
+            options.add("off");
+            return filter(options, args[args.length - 1]);
         }
         return Collections.emptyList();
     }

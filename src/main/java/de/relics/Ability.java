@@ -16,8 +16,10 @@ public enum Ability {
     CONCEALMENT,
     /** Rings of primed TNT falling where the player is looking (orbital strike cannon). */
     TNT_STRIKE,
-    /** An exploding fireball that damages everything in a radius (no block damage). */
-    FIREBALL;
+    /** An exploding fireball that damages everything in a radius and can break blocks. */
+    FIREBALL,
+    /** Fireballs raining down where the player is looking. */
+    FIRE_RAIN;
 
     public static Ability fromString(String input) {
         if (input == null) {

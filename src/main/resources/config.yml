@@ -14,6 +14,9 @@
 #  Relic ids (the names below) must be lowercase.
 # ============================================================
 
+# Do not change: used to update old config files.
+config-version: 2
+
 first-join:
   enabled: true
   # How many random relics from the automatic pool a NEW player receives.
@@ -23,7 +26,7 @@ first-join:
 # When a player gets one more, the oldest relic is replaced (its effects and items are removed).
 max-relics-per-player: 1
 
-# Big title on the screen of the player who gets a relic on the first join (only this player sees it). Times in ticks.
+# Big title on the screen of the player who receives a new relic (not for secret relics) (only this player sees it). Times in ticks.
 announcement:
   enabled: true
   fade-in: 10
@@ -34,18 +37,21 @@ announcement:
 effect-refresh-ticks: 40
 
 # Effects: "<effect>:<level>" with level 1 = I, 2 = II, ... (names from the minecraft: effect registry)
-# Item abilities: INFINITE_PEARL, SONIC_BOOM, LEVITATION, LIGHTNING_STORM, CONCEALMENT, TNT_STRIKE, FIREBALL
+# Item abilities: INFINITE_PEARL, SONIC_BOOM, LEVITATION, LIGHTNING_STORM, CONCEALMENT, TNT_STRIKE, FIREBALL, FIRE_RAIN
 # Passives:       WITHER_TOUCH (hits apply Wither), NO_FALL_DAMAGE (no fall damage at all)
 #
 # A relic has either one item ("item:") or several items ("items:" with a name for each item).
 #
 # Item settings (can be changed in game: /relic set <relic> [item] <setting> <value>):
 #   cooldown  seconds, 0-86400                 (every ability)
-#   damage    1-1000                           (SONIC_BOOM, LIGHTNING_STORM, FIREBALL)
-#   range     1-100 blocks                     (SONIC_BOOM, LIGHTNING_STORM, TNT_STRIKE, FIREBALL)
-#   radius    1-30 blocks                      (LIGHTNING_STORM, TNT_STRIKE, FIREBALL)
+#   damage    1-1000                           (SONIC_BOOM, LIGHTNING_STORM, FIREBALL, FIRE_RAIN)
+#   range     1-100 blocks                     (SONIC_BOOM, LIGHTNING_STORM, TNT_STRIKE, FIREBALL, FIRE_RAIN)
+#   radius    1-30 blocks, size of the area    (LIGHTNING_STORM, TNT_STRIKE, FIRE_RAIN)
+#   damageradius     1-30 blocks               (FIREBALL, FIRE_RAIN)
+#   explosionradius  0-10, block damage        (FIREBALL, FIRE_RAIN; 0 = no block damage and no fire)
+#   fire      on / off                         (FIREBALL, FIRE_RAIN)
 #   bolts     1-100 lightning bolts            (LIGHTNING_STORM)
-#   amount    1-200 TNT                        (TNT_STRIKE)
+#   amount    1-200 TNT or fireballs           (TNT_STRIKE, FIRE_RAIN)
 #   duration  seconds, 1-60 / 1-3600           (LEVITATION / CONCEALMENT)
 relics:
   # ---------------- random pool for new players ----------------
@@ -71,8 +77,21 @@ relics:
     automatic: true
     effects:
       - fire_resistance:1
-      - resistance:1
       - strength:1
+    item:
+      material: FIRE_CHARGE
+      name: "<gold>Fireball"
+      lore:
+        - "<gray>Right-click: <yellow>Fireball"
+        - "<gray>A weak explosion that breaks a few blocks."
+        - "<dark_gray>Soulbound"
+      ability: FIREBALL
+      cooldown: 5
+      damage: 8
+      range: 60
+      damageradius: 4
+      explosionradius: 2
+      fire: false
 
   end:
     display-name: "<gradient:#8e44ad:#d2b4de>End</gradient>"
@@ -89,8 +108,8 @@ relics:
       ability: INFINITE_PEARL
       cooldown: 1
 
-  cloud:
-    display-name: "<gradient:#ecf0f1:#85c1e9>Cloud</gradient>"
+  aether:
+    display-name: "<gradient:#ecf0f1:#85c1e9>Aether</gradient>"
     automatic: true
     effects:
       - weaving:1
@@ -98,14 +117,17 @@ relics:
       - NO_FALL_DAMAGE
     item:
       material: FEATHER
-      name: "<white>Cloud Feather"
+      name: "<white>Aether Feather"
       lore:
-        - "<gray>Right-click: <yellow>Levitation"
-        - "<gray>Float upwards for a short time."
+        - "<gray>Right-click: <yellow>Lightning"
+        - "<gray>Calls lightning down where you look."
         - "<dark_gray>Soulbound"
-      ability: LEVITATION
+      ability: LIGHTNING_STORM
       cooldown: 20
-      duration: 5
+      damage: 8
+      range: 40
+      radius: 4
+      bolts: 10
 
   # ---------------- only with /relic give ----------------
   sculk:
@@ -148,14 +170,18 @@ relics:
       material: FIRE_CHARGE
       name: "<red>Satan's Fireball"
       lore:
-        - "<gray>Right-click: <yellow>Fireball"
-        - "<gray>Explodes on impact and burns everything nearby."
+        - "<gray>Right-click: <yellow>Fire rain"
+        - "<gray>Fireballs rain down where you look."
         - "<dark_gray>Soulbound"
-      ability: FIREBALL
-      cooldown: 5
+      ability: FIRE_RAIN
+      cooldown: 30
       damage: 15
-      radius: 4
       range: 60
+      radius: 8
+      amount: 25
+      damageradius: 4
+      explosionradius: 3
+      fire: true
 
   heavenly:
     display-name: "<gradient:#f9e79f:#f4d03f>Heavenly</gradient>"
@@ -242,7 +268,7 @@ messages:
   unknown-item: "<red>Unknown item <white><name></white>. Items: <white><items></white>.</red>"
   set-need-item: "<relic> <red>has several items. Use /relic set [relic] [item] [setting] [value]. Items: <white><items></white>.</red>"
   set-done: "<green>Set <white><setting></white> of <relic> <green>to <white><value></white>.</green>"
-  set-invalid: "<red>Invalid value. cooldown: 0-86400 s, damage: 1-1000, range: 1-100, radius: 1-30, bolts: 1-100, amount: 1-200, duration: 1-60 s (levitation) or 1-3600 s (concealment).</red>"
-  set-unsupported: "<relic> <red>has no <white><setting></white> setting for this item. Settings: cooldown (every ability), damage, range, radius, bolts, amount, duration (depending on the ability).</red>"
+  set-invalid: "<red>Invalid value. cooldown: 0-86400 s, damage: 1-1000, range: 1-100, radius/damageradius: 1-30, explosionradius: 0-10, fire: on/off, bolts: 1-100, amount: 1-200, duration: 1-3600 s (levitation: 1-60).</red>"
+  set-unsupported: "<relic> <red>has no <white><setting></white> setting for this item. Use tab completion to see the settings.</red>"
   cooldown-reset: "<green>Reset the cooldown of <relic> <green>for <white><player></white>.</green>"
   cooldown-reset-all: "<green>Reset all relic cooldowns of <white><player></white>.</green>"
