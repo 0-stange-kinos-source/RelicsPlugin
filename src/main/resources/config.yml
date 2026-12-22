@@ -3,7 +3,7 @@
 #
 #  A "relic" is a combination of:
 #   - permanent potion effects (never run out, come back after death/milk)
-#   - optional: one soulbound item (kept on death, cannot be dropped or stored),
+#   - optional: soulbound items (kept on death, cannot be dropped or stored),
 #     optionally with a right-click ability, enchantments and unbreakable
 #   - optional: passives (special behaviour without an item)
 #
@@ -19,20 +19,36 @@ first-join:
   # How many random relics from the automatic pool a NEW player receives.
   amount: 1
 
+# How many relics a player can have at the same time. 0 = no limit.
+# When a player gets one more, the oldest relic is replaced (its effects and items are removed).
+max-relics-per-player: 1
+
+# Big title on the screen of the player who gets a relic on the first join (only this player sees it). Times in ticks.
+announcement:
+  enabled: true
+  fade-in: 10
+  stay: 80
+  fade-out: 20
+
 # How often (ticks) the permanent effects are checked and re-applied. 20 ticks = 1 second.
 effect-refresh-ticks: 40
 
 # Effects: "<effect>:<level>" with level 1 = I, 2 = II, ... (names from the minecraft: effect registry)
-# Item abilities: INFINITE_PEARL, SONIC_BOOM, LEVITATION, HEAVENLY_JUDGEMENT
+# Item abilities: INFINITE_PEARL, SONIC_BOOM, LEVITATION, LIGHTNING_STORM, CONCEALMENT, TNT_STRIKE, FIREBALL
 # Passives:       WITHER_TOUCH (hits apply Wither), NO_FALL_DAMAGE (no fall damage at all)
 #
-# Item settings (can be changed in game with /relic set <relic> <setting> <value>):
-#   cooldown (seconds, all abilities)      damage (SONIC_BOOM, HEAVENLY_JUDGEMENT, 1-1000)
-#   range (SONIC_BOOM, HEAVENLY_JUDGEMENT, 1-100 blocks)
-#   radius (HEAVENLY_JUDGEMENT, 1-30 blocks)  bolts (HEAVENLY_JUDGEMENT, 1-100)
-#   duration (LEVITATION, 1-60 seconds)
+# A relic has either one item ("item:") or several items ("items:" with a name for each item).
+#
+# Item settings (can be changed in game: /relic set <relic> [item] <setting> <value>):
+#   cooldown  seconds, 0-86400                 (every ability)
+#   damage    1-1000                           (SONIC_BOOM, LIGHTNING_STORM, FIREBALL)
+#   range     1-100 blocks                     (SONIC_BOOM, LIGHTNING_STORM, TNT_STRIKE, FIREBALL)
+#   radius    1-30 blocks                      (LIGHTNING_STORM, TNT_STRIKE, FIREBALL)
+#   bolts     1-100 lightning bolts            (LIGHTNING_STORM)
+#   amount    1-200 TNT                        (TNT_STRIKE)
+#   duration  seconds, 1-60 / 1-3600           (LEVITATION / CONCEALMENT)
 relics:
-  # ---------------- random pool for new players (25% each) ----------------
+  # ---------------- random pool for new players ----------------
   overworld:
     display-name: "<gradient:#2ecc71:#1e8449>Overworld</gradient>"
     automatic: true
@@ -121,35 +137,82 @@ relics:
     passives:
       - WITHER_TOUCH
 
+  satan:
+    display-name: "<gradient:#7b0000:#ff3b1f>Satan</gradient>"
+    automatic: false
+    effects:
+      - fire_resistance:1
+      - resistance:1
+      - strength:1
+    item:
+      material: FIRE_CHARGE
+      name: "<red>Satan's Fireball"
+      lore:
+        - "<gray>Right-click: <yellow>Fireball"
+        - "<gray>Explodes on impact and burns everything nearby."
+        - "<dark_gray>Soulbound"
+      ability: FIREBALL
+      cooldown: 5
+      damage: 15
+      radius: 4
+      range: 60
+
   heavenly:
     display-name: "<gradient:#f9e79f:#f4d03f>Heavenly</gradient>"
     automatic: false
     secret: true
     effects:
+      - speed:2
       - strength:2
-      - speed:1
+      - resistance:2
       - fire_resistance:1
-      - resistance:1
-    item:
-      material: NETHER_STAR
-      name: "<gradient:#f9e79f:#f4d03f>Heavenly Judgement</gradient>"
-      lore:
-        - "<gray>Right-click: <yellow>Judgement"
-        - "<gray>A storm of lightning where you look."
-        - "<dark_gray>Soulbound"
-      ability: HEAVENLY_JUDGEMENT
-      cooldown: 30
-      damage: 12
-      range: 40
-      radius: 5
-      bolts: 30
+    items:
+      # /relic set heavenly lightning damage 50
+      lightning:
+        material: NETHER_STAR
+        name: "<gradient:#f9e79f:#f4d03f>Divine Punishment</gradient>"
+        lore:
+          - "<gray>Right-click: <yellow>Lightning storm"
+          - "<gray>A storm of lightning where you look."
+          - "<dark_gray>Soulbound"
+        ability: LIGHTNING_STORM
+        cooldown: 30
+        damage: 12
+        range: 40
+        radius: 5
+        bolts: 30
+      # /relic set heavenly concealment duration 60
+      concealment:
+        material: SPLASH_POTION
+        potion: INVISIBILITY
+        name: "<white>Divine Concealment"
+        lore:
+          - "<gray>Right-click: <yellow>Invisibility"
+          - "<gray>Disappear for a while."
+          - "<dark_gray>Soulbound"
+        ability: CONCEALMENT
+        cooldown: 60
+        duration: 30
+      # /relic set heavenly tnt amount 60
+      tnt:
+        material: WITHER_ROSE
+        name: "<gradient:#f9e79f:#f4d03f>Divine Punishment</gradient>"
+        lore:
+          - "<gray>Right-click: <yellow>TNT rings"
+          - "<gray>Rings of TNT rain down where you look."
+          - "<dark_gray>Soulbound"
+        ability: TNT_STRIKE
+        cooldown: 60
+        range: 60
+        radius: 12
+        amount: 40
 
 messages:
   no-permission: "<red>You do not have permission to do that.</red>"
   player-only: "<red>Only players can use this command without a target.</red>"
   player-not-found: "<red>Player <white><player></white> was not found (must be online).</red>"
   unknown-relic: "<red>Unknown relic <white><name></white>. Use <white>/relic list</white>.</red>"
-  usage: "<yellow>Usage:</yellow> <gray>/relic [info [player]|restore|list|give <player> <relic>|take <player> <relic>|random <player>|resetcooldown <player> [relic]|set <relic> <setting> <value>|reload]</gray>"
+  usage: "<yellow>Usage:</yellow> <gray>/relic [info [player]|restore|list|give <player> <relic>|take <player> <relic>|random <player>|resetcooldown <player> [relic]|set <relic> [item] <setting> <value>|reload]</gray>"
   info-header: "<yellow>Your relics:</yellow>"
   info-entry: "<gray>- <relic> <dark_gray>(<ability>)</dark_gray>"
   info-header-other: "<yellow>Relics of <white><player></white>:</yellow>"
@@ -173,8 +236,13 @@ messages:
   no-target: "<red>No target in range.</red>"
   ability-used: "<green>Used <relic><green>!</green>"
   reloaded: "<green>Relics reloaded.</green>"
+  announce-title: "<list>"
+  announce-subtitle: "<gray>You received a relic!</gray>"
+  replaced-info: "<gray>Replaced <relic> <gray>of <white><player></white> (relic limit reached).</gray>"
+  unknown-item: "<red>Unknown item <white><name></white>. Items: <white><items></white>.</red>"
+  set-need-item: "<relic> <red>has several items. Use /relic set [relic] [item] [setting] [value]. Items: <white><items></white>.</red>"
   set-done: "<green>Set <white><setting></white> of <relic> <green>to <white><value></white>.</green>"
-  set-invalid: "<red>Invalid value. cooldown: 0-86400 s, damage: 1-1000, range: 1-100, radius: 1-30, bolts: 1-100, duration: 1-60 s.</red>"
-  set-unsupported: "<relic> <red>has no <white><setting></white> setting. Settings: cooldown (every item ability), damage and range (sonic boom, judgement), radius and bolts (judgement), duration (levitation).</red>"
+  set-invalid: "<red>Invalid value. cooldown: 0-86400 s, damage: 1-1000, range: 1-100, radius: 1-30, bolts: 1-100, amount: 1-200, duration: 1-60 s (levitation) or 1-3600 s (concealment).</red>"
+  set-unsupported: "<relic> <red>has no <white><setting></white> setting for this item. Settings: cooldown (every ability), damage, range, radius, bolts, amount, duration (depending on the ability).</red>"
   cooldown-reset: "<green>Reset the cooldown of <relic> <green>for <white><player></white>.</green>"
   cooldown-reset-all: "<green>Reset all relic cooldowns of <white><player></white>.</green>"

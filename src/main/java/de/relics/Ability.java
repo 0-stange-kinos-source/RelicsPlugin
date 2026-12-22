@@ -11,7 +11,13 @@ public enum Ability {
     /** Levitation for a limited time. */
     LEVITATION,
     /** A storm of lightning bolts where the player is looking, damaging everything in a radius. */
-    HEAVENLY_JUDGEMENT;
+    LIGHTNING_STORM,
+    /** Invisibility for a limited time. */
+    CONCEALMENT,
+    /** Rings of primed TNT falling where the player is looking (orbital strike cannon). */
+    TNT_STRIKE,
+    /** An exploding fireball that damages everything in a radius (no block damage). */
+    FIREBALL;
 
     public static Ability fromString(String input) {
         if (input == null) {

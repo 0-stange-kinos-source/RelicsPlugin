@@ -23,7 +23,7 @@ import java.util.UUID;
  * /relic take <player> <relic>            (admin)
  * /relic random <player>                  random relic from the automatic pool (admin)
  * /relic resetcooldown <player> [relic]   reset ability cooldowns (admin)
- * /relic set <relic> <setting> <value>    cooldown / damage / range / radius / bolts / duration (admin)
+ * /relic set <relic> [item] <setting> <value>   cooldown / damage / range / radius / bolts / amount / duration (admin)
  * /relic reload                           (admin)
  */
 public final class RelicCommand implements CommandExecutor, TabCompleter {
@@ -186,13 +186,25 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             plugin.send(sender, "unknown-relic", "name", args[2]);
             return;
         }
-        if (!manager.give(target, relic)) {
+        RelicManager.GiveResult result = manager.give(target, relic);
+        if (!result.given()) {
             plugin.send(sender, "already-owned", "player", target.getName());
             return;
         }
         plugin.send(sender, "given", "player", target.getName(), "relic", relic.displayName());
         if (!relic.secret()) {
             plugin.send(target, "received", "relic", relic.displayName());
+        }
+        notifyReplaced(sender, target, result.replaced());
+    }
+
+    /** Tells the admin (and the player) which relics were replaced because of max-relics-per-player. */
+    private void notifyReplaced(CommandSender sender, Player target, List<Relic> replaced) {
+        for (Relic old : replaced) {
+            plugin.send(sender, "replaced-info", "relic", old.displayName(), "player", target.getName());
+            if (!old.secret()) {
+                plugin.send(target, "lost", "relic", old.displayName());
+            }
         }
     }
 
@@ -232,15 +244,16 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             return;
         }
         int amount = Math.max(1, plugin.getConfig().getInt("first-join.amount", 1));
-        List<Relic> given = manager.assignRandom(target, amount);
-        if (given.isEmpty()) {
+        RelicManager.AssignResult result = manager.assignRandom(target, amount);
+        if (result.given().isEmpty()) {
             plugin.send(sender, "random-none", "player", target.getName());
             return;
         }
-        for (Relic relic : given) {
+        for (Relic relic : result.given()) {
             plugin.send(sender, "given", "player", target.getName(), "relic", relic.displayName());
             plugin.send(target, "received", "relic", relic.displayName());
         }
+        notifyReplaced(sender, target, result.replaced());
     }
 
     /** /relic resetcooldown <player> [relic] */
@@ -275,16 +288,22 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
     private static boolean supports(Ability ability, String setting) {
         return switch (setting) {
             case "cooldown" -> true;
-            case "damage", "range" -> ability == Ability.SONIC_BOOM || ability == Ability.HEAVENLY_JUDGEMENT;
-            case "radius", "bolts" -> ability == Ability.HEAVENLY_JUDGEMENT;
-            case "duration" -> ability == Ability.LEVITATION;
+            case "damage" -> ability == Ability.SONIC_BOOM || ability == Ability.LIGHTNING_STORM
+                    || ability == Ability.FIREBALL;
+            case "range" -> ability == Ability.SONIC_BOOM || ability == Ability.LIGHTNING_STORM
+                    || ability == Ability.TNT_STRIKE || ability == Ability.FIREBALL;
+            case "radius" -> ability == Ability.LIGHTNING_STORM || ability == Ability.TNT_STRIKE
+                    || ability == Ability.FIREBALL;
+            case "bolts" -> ability == Ability.LIGHTNING_STORM;
+            case "amount" -> ability == Ability.TNT_STRIKE;
+            case "duration" -> ability == Ability.LEVITATION || ability == Ability.CONCEALMENT;
             default -> false;
         };
     }
 
     private static List<String> settingsOf(Ability ability) {
         List<String> settings = new ArrayList<>();
-        for (String setting : List.of("cooldown", "damage", "range", "radius", "bolts", "duration")) {
+        for (String setting : List.of("cooldown", "damage", "range", "radius", "bolts", "amount", "duration")) {
             if (supports(ability, setting)) {
                 settings.add(setting);
             }
@@ -292,6 +311,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
         return settings;
     }
 
+    /** /relic set <relic> [item] <setting> <value> (the item is only needed if the relic has several items) */
     private void set(CommandSender sender, String[] args) {
         if (args.length < 4) {
             plugin.send(sender, "usage");
@@ -302,16 +322,37 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             plugin.send(sender, "unknown-relic", "name", args[1]);
             return;
         }
-        String setting = args[2].toLowerCase(Locale.ROOT);
-        Relic.ItemSpec item = relic.item();
+
+        Relic.ItemSpec item;
+        String settingArg;
+        String valueArg;
+        if (args.length >= 5) {
+            item = relic.item(args[2]);
+            if (item == null) {
+                plugin.send(sender, "unknown-item", "name", args[2], "items", itemIds(relic));
+                return;
+            }
+            settingArg = args[3];
+            valueArg = args[4];
+        } else {
+            if (relic.items().size() > 1) {
+                plugin.send(sender, "set-need-item", "relic", relic.displayName(), "items", itemIds(relic));
+                return;
+            }
+            item = relic.items().isEmpty() ? null : relic.items().get(0);
+            settingArg = args[2];
+            valueArg = args[3];
+        }
+
+        String setting = settingArg.toLowerCase(Locale.ROOT);
         if (item == null || item.ability() == null || !supports(item.ability(), setting)) {
-            plugin.send(sender, "set-unsupported", "relic", relic.displayName(), "setting", args[2]);
+            plugin.send(sender, "set-unsupported", "relic", relic.displayName(), "setting", settingArg);
             return;
         }
 
         double value;
         try {
-            value = Double.parseDouble(args[3].replace(',', '.'));
+            value = Double.parseDouble(valueArg.replace(',', '.'));
         } catch (NumberFormatException ex) {
             plugin.send(sender, "set-invalid");
             return;
@@ -346,9 +387,14 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
                 max = 100;
                 whole = true;
             }
+            case "amount" -> {
+                min = 1;
+                max = 200;
+                whole = true;
+            }
             default -> {
                 min = 1;
-                max = 60;
+                max = item.ability() == Ability.CONCEALMENT ? 3600 : 60;
                 whole = true;
             }
         }
@@ -360,13 +406,22 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
 
         if (whole) {
             int number = (int) Math.round(value);
-            manager.updateSetting(relic.id(), setting.equals("duration") ? "duration" : setting, number);
+            manager.updateSetting(relic.id(), item.id(), setting, number);
             value = number;
         } else {
-            manager.updateSetting(relic.id(), setting, value);
+            manager.updateSetting(relic.id(), item.id(), setting, value);
         }
-        plugin.send(sender, "set-done", "relic", relic.displayName(), "setting", setting,
+        String label = relic.items().size() > 1 ? item.id() + " " + setting : setting;
+        plugin.send(sender, "set-done", "relic", relic.displayName(), "setting", label,
                 "value", RelicManager.formatNumber(value));
+    }
+
+    private static String itemIds(Relic relic) {
+        List<String> ids = new ArrayList<>();
+        for (Relic.ItemSpec spec : relic.items()) {
+            ids.add(spec.id());
+        }
+        return String.join(", ", ids);
     }
 
     // ------------------------------------------------------------------
@@ -400,7 +455,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
                 }
                 case "set" -> {
                     for (Relic relic : manager.getVisibleRelics()) {
-                        if (relic.item() != null && relic.item().ability() != null) {
+                        if (hasAbilityItem(relic)) {
                             options.add(relic.id());
                         }
                     }
@@ -420,13 +475,36 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
             }
             if (sub.equals("set")) {
                 Relic relic = manager.get(args[1]);
-                if (relic != null && relic.item() != null && relic.item().ability() != null) {
-                    options.addAll(settingsOf(relic.item().ability()));
+                if (relic != null) {
+                    if (relic.items().size() > 1) {
+                        for (Relic.ItemSpec spec : relic.items()) {
+                            options.add(spec.id());
+                        }
+                    } else if (hasAbilityItem(relic)) {
+                        options.addAll(settingsOf(relic.items().get(0).ability()));
+                    }
                 }
                 return filter(options, args[2]);
             }
         }
+        if (args.length == 4 && sub.equals("set")) {
+            Relic relic = manager.get(args[1]);
+            Relic.ItemSpec spec = relic == null ? null : relic.item(args[2]);
+            if (spec != null && spec.ability() != null) {
+                options.addAll(settingsOf(spec.ability()));
+            }
+            return filter(options, args[3]);
+        }
         return Collections.emptyList();
+    }
+
+    private static boolean hasAbilityItem(Relic relic) {
+        for (Relic.ItemSpec spec : relic.items()) {
+            if (spec.ability() != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<String> filter(List<String> options, String typed) {

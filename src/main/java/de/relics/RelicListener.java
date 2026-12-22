@@ -3,6 +3,7 @@ package de.relics;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.entity.Fireball;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -13,6 +14,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -27,6 +29,7 @@ import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -104,18 +107,37 @@ public final class RelicListener implements Listener {
             return;
         }
 
-        // 1) Relic item with a right-click ability (main hand only)
-        String relicId = manager.relicIdOf(item);
-        if (relicId != null) {
-            if (hand != EquipmentSlot.HAND) {
-                return;
-            }
-            Relic relic = manager.get(relicId);
-            if (relic != null && relic.item() != null && relic.item().ability() != null) {
-                event.setCancelled(true);
-                manager.useAbility(player, relicId);
-            }
+        // Relic item with a right-click ability (main hand only)
+        RelicManager.ItemRef ref = manager.refOf(item);
+        if (ref == null || hand != EquipmentSlot.HAND) {
             return;
+        }
+        Relic relic = manager.get(ref.relicId());
+        Relic.ItemSpec spec = relic == null ? null : relic.item(ref.itemId());
+        if (spec != null && spec.ability() != null) {
+            event.setCancelled(true);
+            manager.useAbility(player, ref);
+        }
+    }
+
+    /** Fireballs of Satan's relic explode with their own rules (damage radius, no block damage). */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onProjectileHit(ProjectileHitEvent event) {
+        if (!(event.getEntity() instanceof Fireball)) {
+            return;
+        }
+        Fireball fireball = (Fireball) event.getEntity();
+        if (fireball.getPersistentDataContainer().has(plugin.fireballKey(), PersistentDataType.STRING)) {
+            AbilityExecutor.detonateFireball(plugin, fireball);
+        }
+    }
+
+    /** The direct hit of a relic fireball does no vanilla damage, the explosion does all the damage. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFireballDamage(EntityDamageByEntityEvent event) {
+        if (event.getDamager() instanceof Fireball && event.getDamager().getPersistentDataContainer()
+                .has(plugin.fireballKey(), PersistentDataType.STRING)) {
+            event.setCancelled(true);
         }
     }
 

@@ -2,25 +2,31 @@ package de.relics;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.Sound;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.potion.PotionType;
 
 import java.io.File;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -36,6 +42,21 @@ public final class RelicManager {
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
 
+    /** Identifies one relic item: the relic and the item inside of it. */
+    public record ItemRef(String relicId, String itemId) {
+        String key() {
+            return relicId + ":" + itemId;
+        }
+    }
+
+    /** Result of {@link #give}: whether the relic was given and which relics had to make room for it. */
+    public record GiveResult(boolean given, List<Relic> replaced) {
+    }
+
+    /** Result of {@link #assignRandom}. */
+    public record AssignResult(List<Relic> given, List<Relic> replaced) {
+    }
+
     private final RelicsPlugin plugin;
     private final NamespacedKey itemKey;
     private final File dataFile;
@@ -43,8 +64,11 @@ public final class RelicManager {
     private final Map<String, Relic> relics = new LinkedHashMap<>();
     /** relic id (lowercase) -> the key as written in config.yml */
     private final Map<String, String> configKeys = new LinkedHashMap<>();
-    /** player -> ids of owned relics. A key with an empty set means "already got the first-join relics". */
+    /** "relic:item" -> config path of the item section */
+    private final Map<String, String> itemPaths = new HashMap<>();
+    /** player -> ids of owned relics (oldest first). A key with an empty set means "first-join already handled". */
     private final Map<UUID, Set<String>> owned = new ConcurrentHashMap<>();
+    /** player -> ("relic:item" -> time when the ability is ready again) */
     private final Map<UUID, Map<String, Long>> cooldowns = new ConcurrentHashMap<>();
 
     public RelicManager(RelicsPlugin plugin) {
@@ -60,6 +84,7 @@ public final class RelicManager {
     public void loadRelics() {
         relics.clear();
         configKeys.clear();
+        itemPaths.clear();
         ConfigurationSection section = plugin.getConfig().getConfigurationSection("relics");
         if (section == null) {
             plugin.getLogger().warning("No 'relics' section in config.yml!");
@@ -106,55 +131,82 @@ public final class RelicManager {
                 }
             }
 
-            Relic.ItemSpec item = null;
-            ConfigurationSection itemSection = entry.getConfigurationSection("item");
-            if (itemSection != null) {
-                Material material = Material.matchMaterial(itemSection.getString("material", "STICK"));
-                if (material == null || material.isAir() || !material.isItem()) {
-                    plugin.getLogger().warning("Relic '" + id + "': invalid item material, using STICK");
-                    material = Material.STICK;
-                }
-                Ability ability = Ability.fromString(itemSection.getString("ability"));
-                if (ability == null) {
-                    plugin.getLogger().warning("Relic '" + id + "': no valid ability, the item will have no right-click effect");
-                }
-                List<Relic.EnchantSpec> enchantments = new ArrayList<>();
-                for (String line : itemSection.getStringList("enchantments")) {
-                    String[] parts = line.split(":");
-                    NamespacedKey enchantKey = NamespacedKey.fromString(parts[0].trim().toLowerCase(Locale.ROOT));
-                    Enchantment enchantment = enchantKey == null ? null : Registry.ENCHANTMENT.get(enchantKey);
-                    if (enchantment == null) {
-                        plugin.getLogger().warning("Relic '" + id + "': unknown enchantment '" + line + "'");
-                        continue;
+            // Items: either several under "items:" or a single one under "item:" (id "main")
+            List<Relic.ItemSpec> items = new ArrayList<>();
+            ConfigurationSection itemsSection = entry.getConfigurationSection("items");
+            if (itemsSection != null) {
+                for (String rawItemId : itemsSection.getKeys(false)) {
+                    ConfigurationSection itemSection = itemsSection.getConfigurationSection(rawItemId);
+                    if (itemSection != null) {
+                        items.add(parseItem(id, rawItemId.toLowerCase(Locale.ROOT),
+                                "relics." + rawId + ".items." + rawItemId, itemSection));
                     }
-                    int level = 1;
-                    if (parts.length > 1) {
-                        try {
-                            level = Integer.parseInt(parts[1].trim());
-                        } catch (NumberFormatException ex) {
-                            plugin.getLogger().warning("Relic '" + id + "': invalid level in '" + line + "'");
-                        }
-                    }
-                    enchantments.add(new Relic.EnchantSpec(enchantment, Math.max(1, level)));
                 }
-                item = new Relic.ItemSpec(
-                        material,
-                        itemSection.getString("name", id),
-                        itemSection.getStringList("lore"),
-                        ability,
-                        Math.max(0, itemSection.getInt("cooldown", 30)),
-                        Math.max(0.0, itemSection.getDouble("damage", 10.0)),
-                        Math.min(100.0, Math.max(1.0, itemSection.getDouble("range", 15.0))),
-                        Math.min(60, Math.max(1, itemSection.getInt("duration", 5))),
-                        Math.min(30.0, Math.max(1.0, itemSection.getDouble("radius", 5.0))),
-                        Math.min(100, Math.max(1, itemSection.getInt("bolts", 30))),
-                        itemSection.getBoolean("unbreakable", false),
-                        enchantments);
+            } else {
+                ConfigurationSection itemSection = entry.getConfigurationSection("item");
+                if (itemSection != null) {
+                    items.add(parseItem(id, "main", "relics." + rawId + ".item", itemSection));
+                }
             }
 
-            relics.put(id, new Relic(id, display, automatic, secret, effects, passives, item));
+            relics.put(id, new Relic(id, display, automatic, secret, effects, passives, items));
             configKeys.put(id, rawId);
         }
+    }
+
+    private Relic.ItemSpec parseItem(String relicId, String itemId, String path, ConfigurationSection section) {
+        Material material = Material.matchMaterial(section.getString("material", "STICK"));
+        if (material == null || material.isAir() || !material.isItem()) {
+            plugin.getLogger().warning("Relic '" + relicId + "': invalid item material, using STICK");
+            material = Material.STICK;
+        }
+        Ability ability = Ability.fromString(section.getString("ability"));
+        if (ability == null) {
+            plugin.getLogger().warning("Relic '" + relicId + "' item '" + itemId
+                    + "': no valid ability, the item will have no right-click effect");
+        }
+
+        List<Relic.EnchantSpec> enchantments = new ArrayList<>();
+        for (String line : section.getStringList("enchantments")) {
+            String[] parts = line.split(":");
+            NamespacedKey enchantKey = NamespacedKey.fromString(parts[0].trim().toLowerCase(Locale.ROOT));
+            Enchantment enchantment = enchantKey == null ? null : Registry.ENCHANTMENT.get(enchantKey);
+            if (enchantment == null) {
+                plugin.getLogger().warning("Relic '" + relicId + "': unknown enchantment '" + line + "'");
+                continue;
+            }
+            int level = 1;
+            if (parts.length > 1) {
+                try {
+                    level = Integer.parseInt(parts[1].trim());
+                } catch (NumberFormatException ex) {
+                    plugin.getLogger().warning("Relic '" + relicId + "': invalid level in '" + line + "'");
+                }
+            }
+            enchantments.add(new Relic.EnchantSpec(enchantment, Math.max(1, level)));
+        }
+
+        itemPaths.put(relicId + ":" + itemId, path);
+        return new Relic.ItemSpec(
+                itemId,
+                material,
+                section.getString("name", relicId),
+                section.getStringList("lore"),
+                ability,
+                (int) clamp(section.getInt("cooldown", 30), 0, 86400),
+                clamp(section.getDouble("damage", 10.0), 1.0, 1000.0),
+                clamp(section.getDouble("range", 15.0), 1.0, 100.0),
+                (int) clamp(section.getInt("duration", 5), 1, 3600),
+                clamp(section.getDouble("radius", 5.0), 1.0, 30.0),
+                (int) clamp(section.getInt("bolts", 30), 1, 100),
+                (int) clamp(section.getInt("amount", 30), 1, 200),
+                section.getString("potion"),
+                section.getBoolean("unbreakable", false),
+                enchantments);
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.min(max, Math.max(min, value));
     }
 
     private PotionEffectType lookupEffect(String name) {
@@ -218,16 +270,6 @@ public final class RelicManager {
         return visible;
     }
 
-    /**
-     * Changes a numeric item setting (cooldown, damage, range) of a relic, saves config.yml and reloads the relics.
-     */
-    public void updateSetting(String relicId, String setting, Object value) {
-        String key = configKeys.getOrDefault(relicId, relicId);
-        plugin.getConfig().set("relics." + key + ".item." + setting, value);
-        plugin.saveConfig();
-        loadRelics();
-    }
-
     public Relic get(String id) {
         return id == null ? null : relics.get(id.toLowerCase(Locale.ROOT));
     }
@@ -252,6 +294,10 @@ public final class RelicManager {
         return false;
     }
 
+    public int maxRelicsPerPlayer() {
+        return plugin.getConfig().getInt("max-relics-per-player", 0);
+    }
+
     public static String formatNumber(double value) {
         return value == Math.floor(value) ? String.valueOf((long) value) : String.valueOf(value);
     }
@@ -259,16 +305,23 @@ public final class RelicManager {
     /** Short text for /relic: abilities and passives of a relic. */
     public String describe(Relic relic) {
         List<String> parts = new ArrayList<>();
-        if (relic.item() != null && relic.item().ability() != null) {
-            Relic.ItemSpec spec = relic.item();
+        for (Relic.ItemSpec spec : relic.items()) {
+            if (spec.ability() == null) {
+                parts.add("item");
+                continue;
+            }
             String text = spec.ability().prettyName() + ", " + spec.cooldownSeconds() + "s cooldown";
             switch (spec.ability()) {
                 case SONIC_BOOM -> text += ", " + formatNumber(spec.damage()) + " damage, "
                         + formatNumber(spec.range()) + " range";
-                case LEVITATION -> text += ", " + spec.durationSeconds() + "s levitation";
-                case HEAVENLY_JUDGEMENT -> text += ", " + formatNumber(spec.damage()) + " damage, "
+                case LEVITATION, CONCEALMENT -> text += ", " + spec.durationSeconds() + "s duration";
+                case LIGHTNING_STORM -> text += ", " + formatNumber(spec.damage()) + " damage, "
                         + formatNumber(spec.radius()) + " radius, " + spec.bolts() + " bolts, "
                         + formatNumber(spec.range()) + " range";
+                case TNT_STRIKE -> text += ", " + spec.amount() + " TNT, "
+                        + formatNumber(spec.radius()) + " radius, " + formatNumber(spec.range()) + " range";
+                case FIREBALL -> text += ", " + formatNumber(spec.damage()) + " damage, "
+                        + formatNumber(spec.radius()) + " radius, " + formatNumber(spec.range()) + " range";
                 default -> {
                 }
             }
@@ -277,26 +330,42 @@ public final class RelicManager {
         for (Passive passive : relic.passives()) {
             parts.add(passive.prettyName());
         }
-        if (parts.isEmpty() && relic.item() != null) {
-            parts.add("item");
+        return parts.isEmpty() ? "effects only" : String.join("; ", parts);
+    }
+
+    /**
+     * Changes a numeric item setting (cooldown, damage, range, ...) of a relic item, saves config.yml and reloads
+     * the relics.
+     */
+    public void updateSetting(String relicId, String itemId, String setting, Object value) {
+        String path = itemPaths.get(relicId + ":" + itemId);
+        if (path == null) {
+            return;
         }
-        return parts.isEmpty() ? "effects only" : String.join(", ", parts);
+        plugin.getConfig().set(path + "." + setting, value);
+        plugin.saveConfig();
+        loadRelics();
     }
 
     // ------------------------------------------------------------------
     // Giving and taking
     // ------------------------------------------------------------------
 
-    /** @return false if the player already owns the relic. */
-    public boolean give(Player player, Relic relic) {
+    /**
+     * Gives a relic. If max-relics-per-player is reached, the oldest relics are replaced.
+     * The result says whether the relic was given (false = the player already owns it).
+     */
+    public GiveResult give(Player player, Relic relic) {
         Set<String> ids = owned.computeIfAbsent(player.getUniqueId(), k -> new LinkedHashSet<>());
-        if (!ids.add(relic.id())) {
-            return false;
+        if (ids.contains(relic.id())) {
+            return new GiveResult(false, List.of());
         }
+        List<Relic> replaced = makeRoom(player, ids, 1);
+        ids.add(relic.id());
         save();
         applyEffects(player);
         ensureItems(player, true);
-        return true;
+        return new GiveResult(true, replaced);
     }
 
     /** @return false if the player does not own the relic. */
@@ -306,15 +375,19 @@ public final class RelicManager {
             return false;
         }
         save();
+        cleanup(player, relic);
+        return true;
+    }
 
-        // Remove the items of this relic
+    /** Removes the items and the permanent effects of a relic from the player. */
+    private void cleanup(Player player, Relic relic) {
         PlayerInventory inventory = player.getInventory();
         for (int slot = 0; slot < inventory.getSize(); slot++) {
-            if (relic.id().equals(relicIdOf(inventory.getItem(slot)))) {
+            ItemRef ref = refOf(inventory.getItem(slot));
+            if (ref != null && ref.relicId().equals(relic.id())) {
                 inventory.setItem(slot, null);
             }
         }
-        // Remove the permanent effects of this relic, then re-apply those of the remaining relics
         for (Relic.EffectSpec spec : relic.effects()) {
             PotionEffect current = player.getPotionEffect(spec.type());
             if (current != null && current.getDuration() == PotionEffect.INFINITE_DURATION) {
@@ -322,15 +395,32 @@ public final class RelicManager {
             }
         }
         applyEffects(player);
-        return true;
+    }
+
+    /** Removes the oldest relics until {@code incoming} more relics fit into max-relics-per-player. */
+    private List<Relic> makeRoom(Player player, Set<String> ids, int incoming) {
+        int max = maxRelicsPerPlayer();
+        List<Relic> removed = new ArrayList<>();
+        if (max <= 0) {
+            return removed;
+        }
+        while (!ids.isEmpty() && ids.size() + incoming > max) {
+            String oldest = ids.iterator().next();
+            ids.remove(oldest);
+            Relic relic = relics.get(oldest);
+            if (relic != null) {
+                removed.add(relic);
+                cleanup(player, relic);
+            }
+        }
+        return removed;
     }
 
     /**
-     * Gives up to {@code amount} random relics from the automatic pool that the player does not own yet.
-     *
-     * @return the relics that were given (may be empty)
+     * Gives up to {@code amount} random relics from the automatic pool that the player does not own yet
+     * (every relic of the pool has the same chance). Respects max-relics-per-player.
      */
-    public List<Relic> assignRandom(Player player, int amount) {
+    public AssignResult assignRandom(Player player, int amount) {
         Set<String> ids = owned.computeIfAbsent(player.getUniqueId(), k -> new LinkedHashSet<>());
 
         List<Relic> pool = new ArrayList<>();
@@ -341,18 +431,24 @@ public final class RelicManager {
         }
         Collections.shuffle(pool, ThreadLocalRandom.current());
 
-        List<Relic> given = new ArrayList<>();
-        for (int i = 0; i < Math.min(amount, pool.size()); i++) {
-            Relic relic = pool.get(i);
-            ids.add(relic.id());
-            given.add(relic);
+        int limit = Math.min(amount, pool.size());
+        int max = maxRelicsPerPlayer();
+        if (max > 0) {
+            limit = Math.min(limit, max);
         }
-        save();
+
+        List<Relic> given = new ArrayList<>(pool.subList(0, Math.max(0, limit)));
+        List<Relic> replaced = new ArrayList<>();
         if (!given.isEmpty()) {
+            replaced = makeRoom(player, ids, given.size());
+            for (Relic relic : given) {
+                ids.add(relic.id());
+            }
+            save();
             applyEffects(player);
             ensureItems(player, true);
         }
-        return given;
+        return new AssignResult(given, replaced);
     }
 
     // ------------------------------------------------------------------
@@ -365,19 +461,20 @@ public final class RelicManager {
         if (!owned.containsKey(id) && !player.hasPlayedBefore()
                 && plugin.getConfig().getBoolean("first-join.enabled", true)) {
             int amount = Math.max(0, plugin.getConfig().getInt("first-join.amount", 1));
-            List<Relic> given = assignRandom(player, amount);
+            AssignResult result = assignRandom(player, amount);
             owned.computeIfAbsent(id, k -> new LinkedHashSet<>()); // marks the player as handled
             save();
 
-            if (!given.isEmpty()) {
+            if (!result.given().isEmpty()) {
                 List<String> names = new ArrayList<>();
-                for (Relic relic : given) {
+                for (Relic relic : result.given()) {
                     names.add(relic.displayName());
                 }
                 String list = String.join("<gray>, ", names);
                 Bukkit.getScheduler().runTaskLater(plugin, () -> {
                     if (player.isOnline()) {
                         plugin.send(player, "first-join", "list", list);
+                        announce(player, list);
                     }
                 }, 40L);
             }
@@ -389,6 +486,24 @@ public final class RelicManager {
                 ensureItems(player, true);
             }
         }, 5L);
+    }
+
+    /** Big title on the screen of the player who received the relic (only this player sees it). */
+    private void announce(Player player, String list) {
+        if (!plugin.getConfig().getBoolean("announcement.enabled", true)) {
+            return;
+        }
+        long fadeIn = Math.max(0, plugin.getConfig().getInt("announcement.fade-in", 10));
+        long stay = Math.max(1, plugin.getConfig().getInt("announcement.stay", 80));
+        long fadeOut = Math.max(0, plugin.getConfig().getInt("announcement.fade-out", 20));
+
+        Title title = Title.title(
+                plugin.msg("announce-title", "list", list),
+                plugin.msg("announce-subtitle", "list", list),
+                Title.Times.times(Duration.ofMillis(fadeIn * 50L), Duration.ofMillis(stay * 50L),
+                        Duration.ofMillis(fadeOut * 50L)));
+        player.showTitle(title);
+        player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.0f);
     }
 
     // ------------------------------------------------------------------
@@ -427,9 +542,9 @@ public final class RelicManager {
     // Items
     // ------------------------------------------------------------------
 
-    public ItemStack createItem(Relic relic) {
-        Relic.ItemSpec spec = relic.item();
+    public ItemStack createItem(Relic relic, Relic.ItemSpec spec) {
         ItemStack stack = new ItemStack(spec.material());
+        String reference = relic.id() + ":" + spec.id();
         stack.editMeta(meta -> {
             meta.displayName(MM.deserialize("<!italic>" + spec.name()));
             List<Component> lore = new ArrayList<>();
@@ -442,26 +557,41 @@ public final class RelicManager {
             for (Relic.EnchantSpec enchant : spec.enchantments()) {
                 meta.addEnchant(enchant.enchantment(), enchant.level(), true);
             }
-            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, relic.id());
+            if (meta instanceof PotionMeta && "invisibility".equalsIgnoreCase(spec.potion())) {
+                ((PotionMeta) meta).setBasePotionType(PotionType.INVISIBILITY);
+            }
+            meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, reference);
         });
         return stack;
     }
 
-    /** @return the relic id stored in the item, or null if it is not a relic item. */
-    public String relicIdOf(ItemStack stack) {
+    /** @return which relic item this is, or null if it is not a relic item. */
+    public ItemRef refOf(ItemStack stack) {
         if (stack == null || stack.getType().isAir() || !stack.hasItemMeta()) {
             return null;
         }
-        return stack.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+        String value = stack.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+        if (value == null) {
+            return null;
+        }
+        int colon = value.indexOf(':');
+        if (colon > 0) {
+            return new ItemRef(value.substring(0, colon), value.substring(colon + 1));
+        }
+        // Items from an older version only stored the relic id: they are the first item of the relic
+        Relic relic = relics.get(value);
+        String itemId = relic != null && !relic.items().isEmpty() ? relic.items().get(0).id() : "main";
+        return new ItemRef(value, itemId);
     }
 
     public boolean isRelicItem(ItemStack stack) {
-        return relicIdOf(stack) != null;
+        return refOf(stack) != null;
     }
 
-    private boolean hasItem(Player player, String relicId) {
+    private boolean hasItem(Player player, String relicId, String itemId) {
         for (ItemStack stack : player.getInventory().getContents()) {
-            if (relicId.equals(relicIdOf(stack))) {
+            ItemRef ref = refOf(stack);
+            if (ref != null && ref.relicId().equals(relicId) && ref.itemId().equals(itemId)) {
                 return true;
             }
         }
@@ -474,15 +604,24 @@ public final class RelicManager {
         if (ids == null) {
             return;
         }
+        boolean full = false;
         for (String id : ids) {
             Relic relic = relics.get(id);
-            if (relic == null || relic.item() == null || hasItem(player, id)) {
+            if (relic == null) {
                 continue;
             }
-            Map<Integer, ItemStack> leftover = player.getInventory().addItem(createItem(relic));
-            if (!leftover.isEmpty() && warnIfFull) {
-                plugin.send(player, "inventory-full");
+            for (Relic.ItemSpec spec : relic.items()) {
+                if (hasItem(player, relic.id(), spec.id())) {
+                    continue;
+                }
+                Map<Integer, ItemStack> leftover = player.getInventory().addItem(createItem(relic, spec));
+                if (!leftover.isEmpty()) {
+                    full = true;
+                }
             }
+        }
+        if (full && warnIfFull) {
+            plugin.send(player, "inventory-full");
         }
     }
 
@@ -490,7 +629,7 @@ public final class RelicManager {
     // Abilities
     // ------------------------------------------------------------------
 
-    /** Resets the ability cooldown of one relic (relicId != null) or of all relics of a player. */
+    /** Resets the ability cooldowns of one relic (relicId != null) or of all relics of a player. */
     public void resetCooldown(UUID uuid, String relicId) {
         if (relicId == null) {
             cooldowns.remove(uuid);
@@ -498,30 +637,33 @@ public final class RelicManager {
         }
         Map<String, Long> playerCooldowns = cooldowns.get(uuid);
         if (playerCooldowns != null) {
-            playerCooldowns.remove(relicId);
+            String prefix = relicId + ":";
+            playerCooldowns.keySet().removeIf(key -> key.startsWith(prefix));
         }
     }
 
-    public void useAbility(Player player, String relicId) {
-        Relic relic = relics.get(relicId);
-        if (relic == null || relic.item() == null || relic.item().ability() == null || !owns(player, relicId)) {
+    public void useAbility(Player player, ItemRef ref) {
+        Relic relic = relics.get(ref.relicId());
+        Relic.ItemSpec spec = relic == null ? null : relic.item(ref.itemId());
+        if (spec == null || spec.ability() == null || !owns(player, ref.relicId())) {
             return;
         }
 
+        String key = ref.key();
         long now = System.currentTimeMillis();
         Map<String, Long> playerCooldowns = cooldowns.computeIfAbsent(player.getUniqueId(), k -> new ConcurrentHashMap<>());
-        long readyAt = playerCooldowns.getOrDefault(relicId, 0L);
+        long readyAt = playerCooldowns.getOrDefault(key, 0L);
         if (now < readyAt) {
             long seconds = (readyAt - now + 999L) / 1000L;
             player.sendActionBar(plugin.msg("cooldown", "seconds", String.valueOf(seconds)));
             return;
         }
 
-        if (!AbilityExecutor.execute(relic.item().ability(), plugin, player, relic.item())) {
+        if (!AbilityExecutor.execute(spec.ability(), plugin, player, relic, spec)) {
             player.sendActionBar(plugin.msg("no-target"));
             return;
         }
-        playerCooldowns.put(relicId, now + relic.item().cooldownSeconds() * 1000L);
+        playerCooldowns.put(key, now + spec.cooldownSeconds() * 1000L);
         player.sendActionBar(plugin.msg("ability-used", "relic", relic.displayName()));
     }
 }

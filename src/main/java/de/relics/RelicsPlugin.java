@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import org.bukkit.NamespacedKey;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -20,10 +21,12 @@ public final class RelicsPlugin extends JavaPlugin {
     private static final MiniMessage MINI = MiniMessage.miniMessage();
 
     private RelicManager manager;
+    private NamespacedKey fireballKey;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        fireballKey = new NamespacedKey(this, "fireball");
 
         manager = new RelicManager(this);
         manager.loadRelics();
@@ -51,6 +54,15 @@ public final class RelicsPlugin extends JavaPlugin {
         if (manager != null) {
             manager.save();
         }
+    }
+
+    public RelicManager getManager() {
+        return manager;
+    }
+
+    /** Marks the fireballs shot by relic items (value: "relic:item"). */
+    public NamespacedKey fireballKey() {
+        return fireballKey;
     }
 
     /** Reloads config.yml and the relic definitions (player data stays). */
