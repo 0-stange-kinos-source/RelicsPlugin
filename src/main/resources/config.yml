@@ -15,7 +15,7 @@
 # ============================================================
 
 # Do not change: used to update old config files.
-config-version: 3
+config-version: 4
 
 first-join:
   enabled: true
@@ -245,7 +245,7 @@ messages:
   player-only: "<red>Only players can use this command without a target.</red>"
   player-not-found: "<red>Player <white><player></white> was not found (must be online).</red>"
   unknown-relic: "<red>Unknown relic <white><name></white>. Use <white>/relic list</white>.</red>"
-  usage: "<yellow>Usage:</yellow> <gray>/relic [info [player]|restore|list|give <player> <relic>|take <player> <relic>|random <player>|resetcooldown <player> [relic]|set <relic> [item] <setting> <value>|reload]</gray>"
+  usage: "<yellow>Usage:</yellow> <gray>/relic [info [player]|restore|list|give <player> <relic>|take <player> <relic>|random <player>|resetcooldown <player> [relic]|set <relic> [item] <setting> <value>|effect <relic> add/remove/list|reload]</gray>"
   info-header: "<yellow>Your relics:</yellow>"
   info-entry: "<gray>- <relic> <dark_gray>(<ability>)</dark_gray>"
   info-header-other: "<yellow>Relics of <white><player></white>:</yellow>"
@@ -279,3 +279,9 @@ messages:
   set-unsupported: "<relic> <red>has no <white><setting></white> setting for this item. Use tab completion to see the settings.</red>"
   cooldown-reset: "<green>Reset the cooldown of <relic> <green>for <white><player></white>.</green>"
   cooldown-reset-all: "<green>Reset all relic cooldowns of <white><player></white>.</green>"
+  effect-usage: "<yellow>Usage:</yellow> <gray>/relic effect [relic] add [effect] [level 1-255] | remove [effect] | list</gray>"
+  effect-unknown: "<red>Unknown or instant effect <white><name></white>.</red>"
+  effect-added: "<green>Set <white><name> <level></white> for <relic><green>.</green>"
+  effect-removed: "<green>Removed <white><name></white> from <relic><green>.</green>"
+  effect-missing: "<relic> <red>does not have the effect <white><name></white>.</red>"
+  effect-list: "<gray>Effects of <relic><gray>: <white><effects></white></gray>"

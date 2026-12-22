@@ -85,6 +85,11 @@ The target of `give`, `take`, `random` and `resetcooldown` must be online.
 
 Data is stored by UUID in `plugins/Relics/data.yml`, so relics survive nicks (NickPlugin) and deathbans.
 
+## Permanent effects
+
+`/relic effect <relic> add <effect> [level]`, `/relic effect <relic> remove <effect>`, `/relic effect <relic> list`
+(permission `relics.admin`). Saved to `config.yml` and applied immediately. Example: `/relic effect void add strength 2`.
+
 ## Updating
 
 Just replace the JAR and restart. `config.yml` is updated automatically and a backup is saved first. Owners of

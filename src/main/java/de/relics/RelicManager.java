@@ -14,6 +14,8 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.components.UseCooldownComponent;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
@@ -59,6 +61,7 @@ public final class RelicManager {
 
     private final RelicsPlugin plugin;
     private final NamespacedKey itemKey;
+    private final NamespacedKey effectsKey;
     private final File dataFile;
 
     private final Map<String, Relic> relics = new LinkedHashMap<>();
@@ -74,6 +77,7 @@ public final class RelicManager {
     public RelicManager(RelicsPlugin plugin) {
         this.plugin = plugin;
         this.itemKey = new NamespacedKey(plugin, "relic");
+        this.effectsKey = new NamespacedKey(plugin, "effects");
         this.dataFile = new File(plugin.getDataFolder(), "data.yml");
     }
 
@@ -510,6 +514,7 @@ public final class RelicManager {
             if (player.isOnline()) {
                 refreshItems(player);
                 ensureItems(player, true);
+                showCooldowns(player);
             }
         }, 5L);
     }
@@ -571,25 +576,78 @@ public final class RelicManager {
     // Effects
     // ------------------------------------------------------------------
 
-    /** Re-applies missing permanent effects of all owned relics. */
+    /**
+     * Keeps the permanent effects of a player up to date. What Relics applied is remembered on the player, so
+     * effects that were removed or changed with /relic effect also disappear for players who were offline.
+     */
     public void applyEffects(Player player) {
-        Set<String> ids = owned.get(player.getUniqueId());
-        if (ids == null || ids.isEmpty()) {
-            return;
-        }
-        for (String id : ids) {
+        Map<PotionEffectType, Integer> wanted = new LinkedHashMap<>();
+        for (String id : getOwned(player.getUniqueId())) {
             Relic relic = relics.get(id);
             if (relic == null) {
                 continue;
             }
             for (Relic.EffectSpec spec : relic.effects()) {
-                PotionEffect current = player.getPotionEffect(spec.type());
-                if (current == null || current.getAmplifier() < spec.amplifier()) {
-                    player.addPotionEffect(new PotionEffect(
-                            spec.type(), PotionEffect.INFINITE_DURATION, spec.amplifier(), false, false, true));
-                }
+                wanted.merge(spec.type(), spec.amplifier(), Math::max);
             }
         }
+
+        String before = player.getPersistentDataContainer()
+                .getOrDefault(effectsKey, PersistentDataType.STRING, "");
+        for (String entry : before.split(",")) {
+            int split = entry.lastIndexOf('=');
+            if (split < 0) {
+                continue;
+            }
+            PotionEffectType type = lookupEffect(entry.substring(0, split));
+            if (type == null || String.valueOf(wanted.get(type)).equals(entry.substring(split + 1))) {
+                continue;
+            }
+            PotionEffect current = player.getPotionEffect(type);
+            if (current != null && current.getDuration() == PotionEffect.INFINITE_DURATION) {
+                player.removePotionEffect(type);
+            }
+        }
+
+        List<String> applied = new ArrayList<>();
+        wanted.forEach((type, amplifier) -> {
+            PotionEffect current = player.getPotionEffect(type);
+            if (current == null || current.getAmplifier() < amplifier) {
+                player.addPotionEffect(new PotionEffect(
+                        type, PotionEffect.INFINITE_DURATION, amplifier, false, false, true));
+            }
+            applied.add(type.getKey() + "=" + amplifier);
+        });
+        String after = String.join(",", applied);
+        if (!after.equals(before)) {
+            player.getPersistentDataContainer().set(effectsKey, PersistentDataType.STRING, after);
+        }
+    }
+
+    public PotionEffectType effect(String name) {
+        return lookupEffect(name);
+    }
+
+    /**
+     * Adds, changes (level &gt; 0) or removes (level 0) a permanent effect of a relic and saves config.yml.
+     *
+     * @return false if the relic did not have the effect that should be removed
+     */
+    public boolean setEffect(Relic relic, PotionEffectType type, int level) {
+        String path = "relics." + configKeys.get(relic.id()) + ".effects";
+        List<String> lines = new ArrayList<>(plugin.getConfig().getStringList(path));
+        boolean had = lines.removeIf(line -> type.equals(lookupEffect(line.split(":")[0].trim())));
+        if (level == 0 && !had) {
+            return false;
+        }
+        if (level > 0) {
+            lines.add(type.getKey().getKey() + ":" + level);
+        }
+        plugin.getConfig().set(path, lines);
+        plugin.saveConfig();
+        loadRelics();
+        refreshAll();
+        return true;
     }
 
     /** Called by the repeating task. */
@@ -614,6 +672,9 @@ public final class RelicManager {
             }
             meta.lore(lore);
             meta.setEnchantmentGlintOverride(true);
+            if (spec.ability() == Ability.INFINITE_PEARL) {
+                setCooldownGroup(meta, relic, spec);
+            }
             meta.setUnbreakable(spec.unbreakable());
             for (Relic.EnchantSpec enchant : spec.enchantments()) {
                 meta.addEnchant(enchant.enchantment(), enchant.level(), true);
@@ -624,6 +685,30 @@ public final class RelicManager {
             meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, reference);
         });
         return stack;
+    }
+
+    /** Own cooldown group, so normal ender pearls are not affected by the relic cooldown. */
+    private void setCooldownGroup(ItemMeta meta, Relic relic, Relic.ItemSpec spec) {
+        UseCooldownComponent cooldown = meta.getUseCooldown();
+        cooldown.setCooldownGroup(new NamespacedKey(plugin, relic.id() + "_" + spec.id()));
+        cooldown.setCooldownSeconds(Math.max(0.05f, spec.cooldownSeconds()));
+        meta.setUseCooldown(cooldown);
+    }
+
+    /** Shows the remaining ability cooldown on the relic ender pearl. */
+    public void showCooldowns(Player player) {
+        Map<String, Long> playerCooldowns = cooldowns.getOrDefault(player.getUniqueId(), Map.of());
+        for (ItemStack stack : player.getInventory().getContents()) {
+            ItemRef ref = refOf(stack);
+            Relic relic = ref == null ? null : relics.get(ref.relicId());
+            Relic.ItemSpec spec = relic == null ? null : relic.item(ref.itemId());
+            if (spec == null || spec.ability() != Ability.INFINITE_PEARL) {
+                continue;
+            }
+            stack.editMeta(meta -> setCooldownGroup(meta, relic, spec));
+            long left = playerCooldowns.getOrDefault(ref.key(), 0L) - System.currentTimeMillis();
+            player.setCooldown(stack, (int) Math.max(0L, (left + 49L) / 50L));
+        }
     }
 
     /** @return which relic item this is, or null if it is not a relic item. */
@@ -748,6 +833,8 @@ public final class RelicManager {
             return;
         }
         playerCooldowns.put(key, now + spec.cooldownSeconds() * 1000L);
+        // One tick later, so that the cancelled right-click does not overwrite the display
+        Bukkit.getScheduler().runTask(plugin, () -> showCooldowns(player));
         player.sendActionBar(plugin.msg("ability-used", "relic", relic.displayName()));
     }
 }

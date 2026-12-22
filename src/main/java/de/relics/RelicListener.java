@@ -63,6 +63,7 @@ public final class RelicListener implements Listener {
             if (player.isOnline()) {
                 manager.applyEffects(player);
                 manager.ensureItems(player, true);
+                manager.showCooldowns(player);
             }
         }, 3L);
     }

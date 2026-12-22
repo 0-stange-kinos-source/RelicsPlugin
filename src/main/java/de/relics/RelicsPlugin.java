@@ -71,7 +71,7 @@ public final class RelicsPlugin extends JavaPlugin {
     private void updateOldConfig() {
         FileConfiguration config = getConfig();
         int version = config.isSet("config-version") ? config.getInt("config-version") : 1;
-        if (version >= 3) {
+        if (version >= 4) {
             return;
         }
         File file = new File(getDataFolder(), "config.yml");
@@ -99,14 +99,15 @@ public final class RelicsPlugin extends JavaPlugin {
             renameRelic(config, "heavenly", "angel", "Heavenly", "Angel");
 
             if (config.isSet("relics.void") && !config.isSet("relics.void.item")
-                    && !config.isSet("relics.void.items")) {
+                    && !config.isSet("relics.void.items") && version < 3) {
                 for (Map.Entry<String, Object> entry
                         : fresh.getConfigurationSection("relics.void.item").getValues(false).entrySet()) {
                     config.set("relics.void.item." + entry.getKey(), entry.getValue());
                 }
             }
 
-            config.set("config-version", 3);
+            config.set("messages.usage", fresh.getString("messages.usage"));
+            config.set("config-version", 4);
             saveConfig();
             getLogger().info("Updated config.yml, the old one is saved as config-backup-v" + version + ".yml.");
         } catch (IOException ex) {
@@ -170,7 +171,10 @@ public final class RelicsPlugin extends JavaPlugin {
      * The placeholder "relic" and "list" may contain MiniMessage and are parsed, all others are plain text.
      */
     public Component msg(String key, String... placeholders) {
-        String raw = getConfig().getString("messages." + key, "<red>Missing message: " + key + "</red>");
+        String raw = getConfig().getString("messages." + key);
+        if (raw == null) {
+            raw = "<red>Missing message: " + key + "</red>";
+        }
 
         List<TagResolver> resolvers = new ArrayList<>();
         for (int i = 0; i + 1 < placeholders.length; i += 2) {

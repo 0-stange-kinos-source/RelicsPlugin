@@ -7,7 +7,7 @@ description: Permanent potion effects, soulbound ability items and passives
 commands:
   relic:
     description: Show or manage relics
-    usage: /relic [info|restore|list|give|take|random|resetcooldown|set|reload]
+    usage: /relic [info|restore|list|give|take|random|resetcooldown|set|effect|reload]
     aliases: [relics]
 
 permissions:

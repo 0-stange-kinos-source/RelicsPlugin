@@ -2,11 +2,13 @@ package de.relics;
 
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Registry;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,7 +32,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> USER_SUBCOMMANDS = List.of("info", "restore");
     private static final List<String> ADMIN_SUBCOMMANDS =
-            List.of("list", "give", "take", "random", "resetcooldown", "set", "reload");
+            List.of("list", "give", "take", "random", "resetcooldown", "set", "effect", "reload");
 
     private final RelicsPlugin plugin;
     private final RelicManager manager;
@@ -47,7 +49,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
         switch (sub) {
             case "info" -> info(sender, args);
             case "restore" -> restore(sender, args);
-            case "list", "give", "take", "random", "resetcooldown", "set", "reload" -> {
+            case "list", "give", "take", "random", "resetcooldown", "set", "effect", "reload" -> {
                 if (!sender.hasPermission("relics.admin")) {
                     plugin.send(sender, "no-permission");
                     return true;
@@ -59,6 +61,7 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
                     case "random" -> random(sender, args);
                     case "resetcooldown" -> resetCooldown(sender, args);
                     case "set" -> set(sender, args);
+                    case "effect" -> effect(sender, args);
                     default -> {
                         plugin.reloadAll();
                         plugin.send(sender, "reloaded");
@@ -274,9 +277,11 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
                 return;
             }
             manager.resetCooldown(target.getUniqueId(), relic.id());
+            manager.showCooldowns(target);
             plugin.send(sender, "cooldown-reset", "player", target.getName(), "relic", relic.displayName());
         } else {
             manager.resetCooldown(target.getUniqueId(), null);
+            manager.showCooldowns(target);
             plugin.send(sender, "cooldown-reset-all", "player", target.getName());
         }
     }
@@ -443,6 +448,59 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
                 "value", RelicManager.formatNumber(value));
     }
 
+    /** /relic effect <relic> add <effect> [level] | remove <effect> | list */
+    private void effect(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            plugin.send(sender, "effect-usage");
+            return;
+        }
+        Relic relic = manager.get(args[1]);
+        if (relic == null) {
+            plugin.send(sender, "unknown-relic", "name", args[1]);
+            return;
+        }
+        String action = args[2].toLowerCase(Locale.ROOT);
+        if (action.equals("list")) {
+            List<String> effects = new ArrayList<>();
+            for (Relic.EffectSpec spec : relic.effects()) {
+                effects.add(spec.type().getKey().getKey() + " " + (spec.amplifier() + 1));
+            }
+            plugin.send(sender, "effect-list", "relic", relic.displayName(),
+                    "effects", effects.isEmpty() ? "-" : String.join(", ", effects));
+            return;
+        }
+        if (args.length < 4 || (!action.equals("add") && !action.equals("remove"))) {
+            plugin.send(sender, "effect-usage");
+            return;
+        }
+        PotionEffectType type = manager.effect(args[3]);
+        if (type == null || type.isInstant()) {
+            plugin.send(sender, "effect-unknown", "name", args[3]);
+            return;
+        }
+        String name = type.getKey().getKey();
+        if (action.equals("remove")) {
+            plugin.send(sender, manager.setEffect(relic, type, 0) ? "effect-removed" : "effect-missing",
+                    "relic", relic.displayName(), "name", name);
+            return;
+        }
+        int level = 1;
+        if (args.length >= 5) {
+            try {
+                level = Integer.parseInt(args[4]);
+            } catch (NumberFormatException ex) {
+                level = 0;
+            }
+        }
+        if (level < 1 || level > 255) {
+            plugin.send(sender, "effect-usage");
+            return;
+        }
+        manager.setEffect(relic, type, level);
+        plugin.send(sender, "effect-added", "relic", relic.displayName(), "name", name,
+                "level", String.valueOf(level));
+    }
+
     private static String itemIds(Relic relic) {
         List<String> ids = new ArrayList<>();
         for (Relic.ItemSpec spec : relic.items()) {
@@ -472,6 +530,31 @@ public final class RelicCommand implements CommandExecutor, TabCompleter {
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("effect")) {
+            if (args.length == 2) {
+                for (Relic relic : manager.getVisibleRelics()) {
+                    options.add(relic.id());
+                }
+            } else if (args.length == 3) {
+                options.addAll(List.of("add", "remove", "list"));
+            } else if (args.length == 4 && args[2].equalsIgnoreCase("add")) {
+                for (PotionEffectType type : Registry.EFFECT) {
+                    if (!type.isInstant()) {
+                        options.add(type.getKey().getKey());
+                    }
+                }
+            } else if (args.length == 4 && args[2].equalsIgnoreCase("remove")) {
+                Relic relic = manager.get(args[1]);
+                if (relic != null) {
+                    for (Relic.EffectSpec spec : relic.effects()) {
+                        options.add(spec.type().getKey().getKey());
+                    }
+                }
+            } else if (args.length == 5 && args[2].equalsIgnoreCase("add")) {
+                options.addAll(List.of("1", "2", "3"));
+            }
+            return filter(options, args[args.length - 1]);
+        }
         if (args.length == 2) {
             switch (sub) {
                 case "info", "give", "take", "random", "restore", "resetcooldown" -> {
